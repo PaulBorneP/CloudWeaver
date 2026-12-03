@@ -1,0 +1,20 @@
+# @package _global_
+#
+# NVIDIA H100 80 GB, the reference GPU. Speed-only knobs (never batch size, lr or precision);
+# an experiment can still override them. `hardware=a100` selects another file.
+
+backends:
+  matmul_precision: high    # TF32 outside the bf16 autocast
+  cudnn_benchmark: true
+  flash_sdp: true
+
+model:
+  instance:
+    cudnn_sdp: true         # cuDNN attention takes the key mask's bias
+
+# Offline sampling (`cloudweaver oracle`; training ignores it). The draws are seeded per
+# (sample, member), so these move a cache by bf16 rounding only.
+evaluate:
+  batch_size: 16      # scenes per loader batch
+  member_chunk: 1     # ensemble members per denoiser call (batch_size x member_chunk curtains)
+  compile: false      # torch.compile the denoiser + conditioner backbone

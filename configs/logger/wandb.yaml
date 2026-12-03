@@ -1,0 +1,9 @@
+wandb:
+  _target_: lightning.pytorch.loggers.wandb.WandbLogger
+  name: ${name}
+  project: cloudweaver
+  save_dir: ${paths.output_dir}
+  offline: true             # sync later with `wandb sync`
+  id: ${oc.env:RUN_ID,null}
+  resume: allow
+  log_model: false

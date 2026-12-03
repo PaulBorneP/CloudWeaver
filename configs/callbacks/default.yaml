@@ -1,0 +1,78 @@
+# Checkpoints: the best 3 by val/mae_phys, a rolling last.ckpt every epoch (the resume point),
+# and every 20th epoch kept (periodic_epoch039 is the released model).
+checkpoint_best:
+  _target_: lightning.pytorch.callbacks.ModelCheckpoint
+  dirpath: ${paths.output_dir}/checkpoints
+  filename: "epoch{epoch:03d}"
+  monitor: val/mae_phys
+  mode: min
+  save_top_k: 3
+  every_n_epochs: ${model.instance.metrics_every_n_epochs}
+  auto_insert_metric_name: false
+checkpoint_last:
+  # unmonitored, so it saves every epoch: a monitored one with save_last only refreshes
+  # last.ckpt on epochs where its top-k save fires
+  _target_: lightning.pytorch.callbacks.ModelCheckpoint
+  dirpath: ${paths.output_dir}/checkpoints
+  filename: last
+  monitor: null
+  save_top_k: 1
+  every_n_epochs: 1
+  auto_insert_metric_name: false
+  save_on_train_epoch_end: true
+periodic_checkpoint:
+  _target_: lightning.pytorch.callbacks.ModelCheckpoint
+  dirpath: ${paths.output_dir}/checkpoints
+  filename: "periodic_epoch{epoch:03d}"
+  monitor: null
+  save_top_k: -1
+  every_n_epochs: 20        # epochs 19, 39, ... (Lightning counts epoch + 1)
+  auto_insert_metric_name: false
+  save_on_train_epoch_end: true
+early_stopping:
+  # stops on a sample metric logged every metrics_every_n_epochs only
+  _target_: cloudweaver.callbacks.early_stopping.EveryNEpochsEarlyStopping
+  monitor: val/mae_phys
+  mode: min
+  patience: 3
+  every_n_epochs: ${model.instance.metrics_every_n_epochs}
+  verbose: true
+learning_rate_monitor:
+  # raises without a logger: drop it with `~callbacks.learning_rate_monitor`
+  _target_: lightning.pytorch.callbacks.LearningRateMonitor
+  logging_interval: step
+
+# Sample figures on pinned cloudy scenes (> 25 % cover, inside the subset draws too), saved to
+# <run>/plots* and logged. `every_n_epochs` must be a multiple of check_val_every_n_epoch.
+_pin_val: &pin_val [5424, 48136, 71130, 79045, 92220, 96033, 158056, 176499]
+_pin_train: &pin_train [8250, 51287, 76124, 89377, 119545, 132954, 139738, 163359]
+generate_samples:
+  _target_: cloudweaver.callbacks.flow_matching.GenerateSamplesCallback
+  save_dir: ${paths.output_dir}/plots
+  figures: [diversity]      # a grid of draws with different seeds
+  stages: [train, val]
+  pin_ids: {train: *pin_train, val: *pin_val}
+  num_samples: 4
+  n_seeds: 6
+  every_n_epochs: 10
+generate_inpainting:
+  _target_: cloudweaver.callbacks.flow_matching.GenerateSamplesCallback
+  save_dir: ${paths.output_dir}/plots
+  figures: [inpainting]     # one draw per fraction of the curtain handed over as context
+  stages: [val]
+  pin_ids: {val: *pin_val}
+  num_samples: 2
+  inpaint_fracs: [0.0, 0.05, 0.1, 0.25, 0.5]
+  every_n_epochs: 10
+integrated_3d:
+  # 400 sequential curtains through one test scene, holes filled, drawn as water paths
+  _target_: cloudweaver.callbacks.plotting_3d.Plot3DIntegratedCallback
+  save_dir: ${paths.output_dir}/plots_3d
+  stages: [val]
+  every_n_epochs: 20
+  sample_id: 15604
+  sample_split: test
+  n_chords: 400
+  chord_sampler: emptiest
+  fill: nn
+  seed: 0

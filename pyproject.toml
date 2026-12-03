@@ -1,0 +1,70 @@
+[project]
+name = "cloudweaver"
+version = "0.1.0"
+description = "3D ice clouds from geostationary imagery: conditional flow matching of CloudSat curtains"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.10.0,<2.11",
+    "lightning>=2.6.1",
+    "torchmetrics>=1.0.0",
+    "torch-fidelity>=0.3.0",     # Inception features of the KID (cloudweaver/model/metrics.py)
+    "segmentation-models-pytorch>=0.5.0",
+    "hydra-core>=1.3.2",
+    "hydra-colorlog>=1.2.0",
+    "omegaconf>=2.3.0",
+    "pyrootutils>=1.0.4",
+    "numpy",
+    "scipy>=1.17.1",
+    "pandas>=3.0.2",
+    "pyarrow>=23.0.1",
+    "rasterio>=1.4.4",
+    "boto3>=1.35.0",             # scripts/download_dataset.py (source.coop, unsigned)
+    "matplotlib>=3.10.8",
+    "tqdm",
+    "rich",
+    "wandb>=0.26.1",
+    "huggingface-hub>=0.30",     # the release checkpoint (cloudweaver/evaluate/common.py)
+]
+
+[project.scripts]
+cloudweaver = "cloudweaver.eval:main"
+
+[project.optional-dependencies]
+# a SEVIRI full disk (scripts/fdl_full_disk.py: EUMETSAT Data Store, EUMDAC_KEY / EUMDAC_SECRET)
+fulldisk = [
+    "eumdac>=3.1.1",
+    "satpy>=0.60.0",
+]
+# the 6.2 um renders (cloudweaver.render): ERA5 from the public ARCO zarr over https, the SEVIRI
+# geometry; pyrttov itself comes with an RTTOV 13.2 build (cloudweaver/render/wv62.py)
+render = [
+    "xarray>=2023.1.0",
+    "zarr>=3.0",
+    "fsspec",
+    "aiohttp",
+    "pyproj>=3.6",
+    "pyorbital>=1.7.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["cloudweaver*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.uv]
+# A uv-managed CPython: the system one may ship no dev headers, and torch.compile (Triton)
+# then fails on `Python.h: No such file or directory`.
+python-preference = "only-managed"

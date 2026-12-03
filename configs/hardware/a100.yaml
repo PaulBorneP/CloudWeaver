@@ -1,0 +1,19 @@
+# @package _global_
+#
+# NVIDIA A100 80 GB. See h100.yaml for what belongs in this group.
+
+backends:
+  matmul_precision: high
+  cudnn_benchmark: true
+  flash_sdp: true
+
+model:
+  instance:
+    # cuDNN SDPA is slower than mem-efficient on A100.
+    cudnn_sdp: false
+
+# Offline sampling (`cloudweaver oracle`; training ignores it): see h100.yaml.
+evaluate:
+  batch_size: 16      # scenes per loader batch
+  member_chunk: 1     # ensemble members per denoiser call (batch_size x member_chunk curtains)
+  compile: false      # torch.compile the denoiser + conditioner backbone

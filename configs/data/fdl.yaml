@@ -1,0 +1,47 @@
+# The FDL MSG dataset (cloudweaver/data/fdl_dataset.py), loose GeoTIFFs or tar shards.
+_target_: cloudweaver.data.datamodule.SingleDataModule
+
+# `{split: {size, seed}}` fixes a split to its first `size` samples (seed null) or a seeded
+# random draw, before any DistributedSampler, so it does not depend on the GPU count.
+subsets: {}
+
+# (`_base` keys are YAML anchors only: the datamodule reads these dicts by split name)
+datasets:
+  _base: &dataset
+    _target_: cloudweaver.data.fdl_dataset.FDLDataset
+    _partial_: true
+    root: ${paths.fdl_dir}
+    parquet: ${paths.fdl_parquet}
+    pad_length: ${cs_pad_length}
+    variables: ${model.gen_channels}
+  train: {<<: *dataset, split: train}
+  valid: {<<: *dataset, split: validation}
+  test: {<<: *dataset, split: test}
+
+# Applied in `order` to every sample: the image to [-1, 1] (reflectance, brightness
+# temperature) and radians (angles), + fractional year and day (15 -> 17 channels), NaN to 0,
+# the curtain to [-1, 1] with clear sky and the padding at -1.
+transforms:
+  train: &transforms
+    order: [normalize_img, add_time_channels, fill_nan, normalize_cs]
+    normalize_img: {_target_: cloudweaver.data.transforms.NormalizeImage}
+    add_time_channels: {_target_: cloudweaver.data.transforms.AddTimeChannels}
+    fill_nan: {_target_: cloudweaver.data.transforms.FillNaN}
+    normalize_cs: {_target_: cloudweaver.data.transforms.NormalizeCloudSat}
+  valid: *transforms
+  test: *transforms
+
+loaders:
+  _base: &loader
+    _target_: torch.utils.data.DataLoader
+    _partial_: true
+    batch_size: 16          # per GPU; the released model: 2 GPUs x 16
+    num_workers: 8
+    pin_memory: true
+    collate_fn:
+      _target_: cloudweaver.data.collate.channel_names_collate
+      _partial_: true
+  train: {<<: *loader, shuffle: true, drop_last: true, persistent_workers: true, prefetch_factor: 2}
+  # drop_last: every validation batch has the same shape, so a compiled model does not recompile
+  valid: {<<: *loader, drop_last: true}
+  test: {<<: *loader, drop_last: false}

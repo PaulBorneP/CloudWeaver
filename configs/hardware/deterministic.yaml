@@ -1,0 +1,20 @@
+# @package _global_
+#
+# Bitwise-repeatable runs on one GPU (any model): fp32 matmuls in full precision, no cuDNN
+# autotuning, deterministic cuDNN kernels, no fused attention. Slower; what the release's
+# regression checks run under. Draws still differ across GPU models and library versions.
+
+backends:
+  matmul_precision: highest
+  cudnn_benchmark: false
+  cudnn_deterministic: true
+  flash_sdp: false
+
+model:
+  instance:
+    cudnn_sdp: false
+
+evaluate:
+  batch_size: 16
+  member_chunk: 1
+  compile: false

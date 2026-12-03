@@ -1,0 +1,26 @@
+# @package _global_
+# One fixed batch of 4, validated on itself: the loss should go to ~0 and the samples to the
+# target. Single GPU, no compile.
+name: cloudweaver_overfit
+compile: false
+trainer:
+  devices: 1
+  max_epochs: 1000
+  overfit_batches: 1
+  check_val_every_n_epoch: 100
+  log_every_n_steps: 1
+data:
+  datasets:
+    valid: {split: train}
+  loaders:
+    train: {batch_size: 4, shuffle: false}
+    valid: {batch_size: 4}
+model:
+  instance:
+    metrics_every_n_epochs: 1
+callbacks:
+  checkpoint_best: {every_n_epochs: 100}
+  early_stopping: null
+  generate_samples: {pin_ids: null, every_n_epochs: 100}
+  generate_inpainting: {pin_ids: null, every_n_epochs: 100}
+  integrated_3d: {every_n_epochs: 100}
