@@ -48,13 +48,13 @@ def save(path, **arrays):
 
 @torch.no_grad()
 def volumes(bigs, n, device):
-    """The volume after the first `n` chords: [B, L, H, W] normalized, NaN holes, and hits [B, H, W]."""
+    """The volume after the first `n` curtains: [B, L, H, W] normalized, NaN holes, and hits [B, H, W]."""
     B, L = len(bigs), bigs[0]["curtains"][0].shape[-1]
     acc = torch.zeros(B, IMG * IMG, L, device=device)
     hits = torch.zeros(B, IMG * IMG, device=device)
     for b, big in enumerate(bigs):
         for k in range(n):
-            pix = (big["chord_ys"][k].long() * IMG + big["chord_xs"][k].long()).to(device)
+            pix = (big["curtain_ys"][k].long() * IMG + big["curtain_xs"][k].long()).to(device)
             vals = 2.0 * big["curtains"][k][:, 0].to(device).float() - 1.0
             acc[b].index_put_((pix,), vals, accumulate=True)
             hits[b].index_put_((pix,), torch.ones_like(pix, dtype=hits.dtype), accumulate=True)
@@ -68,7 +68,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cache_dir", type=Path, required=True, help="an evaluate_fm_3d.py --out_dir")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--n_chords", type=int, default=200)
+    p.add_argument("--n_curtains", type=int, default=200)
     p.add_argument("--n_rows", type=int, default=10541, help="first N rows of the sweep's subset")
     p.add_argument("--fills", nargs="+", default=list(FOLDERS), choices=list(FOLDERS))
     p.add_argument("--folder", default=None,
@@ -107,12 +107,12 @@ def main():
     mine = [r for r in rows[rank::world] if not done(r)]
     if args.limit:
         mine = mine[:args.limit]
-    print(f"rank {rank}/{world}: {len(mine)} scenes to do, fills {args.fills}, {args.n_chords} chords", flush=True)
+    print(f"rank {rank}/{world}: {len(mine)} scenes to do, fills {args.fills}, {args.n_curtains} curtains", flush=True)
     t0 = time.time()
     for i in range(0, len(mine), args.batch_size):
         chunk = mine[i:i + args.batch_size]
         bigs = [load_row(args.cache_dir, r)[0] for r in chunk]
-        vol, h = volumes(bigs, args.n_chords, device)
+        vol, h = volumes(bigs, args.n_curtains, device)
         for f in args.fills:
             t1 = time.time()
             diag = []

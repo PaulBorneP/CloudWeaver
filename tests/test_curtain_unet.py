@@ -35,7 +35,7 @@ def test_padding_cannot_reach_output():
 
 
 def test_no_real_token_stays_finite():
-    """A chord with no pixel on the grid (all padding): the additive bias keeps the row
+    """A curtain with no pixel on the grid (all padding): the additive bias keeps the row
     finite, where a boolean SDPA mask would give NaN."""
     new = _net()
     z, t, cond, mask = _inputs(lengths=(0, 3, 32))

@@ -1,6 +1,6 @@
 """Hole-fill a `sweep3d` run offline from its stored curtains (`curtains/<row>.pt`).
 
-The volume after n chords is rebuilt as the sweep built it (fp16 curtains: ~5e-4 stored) and
+The volume after n curtains is rebuilt as the sweep built it (fp16 curtains: ~5e-4 stored) and
 filled by `--fills`. Per row `<cache_dir>/<name>/<row>.pt`; `--merge` adds them to the sweep's
 cache as `<cache_dir>/fm_3d_<name>.pt`. Resumable; ranks take rows `rank::world_size`.
 
@@ -45,14 +45,14 @@ def fill_batch(bigs, smalls, snapshots, name, args, device):
     L = bigs[0]["curtains"][0].shape[-1]
     acc = torch.zeros(B, IMG * IMG, L, device=device)
     hits = torch.zeros(B, IMG * IMG, device=device)
-    tracks = [(big["track_ys"].long(), big["track_xs"].long()) for big in bigs]
+    cloudsat_tracks = [(big["track_ys"].long(), big["track_xs"].long()) for big in bigs]
     out = [{"fills": {f: {} for f in args.fills}, "track_hit": {},
             "tv_convergence": {f: {} for f in args.fills}} for _ in range(B)]
     s = 0
     for n in snapshots:
-        for b, big in enumerate(bigs):      # chords s..n-1, as the sweep's index_put_
+        for b, big in enumerate(bigs):      # curtains s..n-1, as the sweep's index_put_
             for k in range(s, n):
-                pix = (big["chord_ys"][k].long() * IMG + big["chord_xs"][k].long()).to(device)
+                pix = (big["curtain_ys"][k].long() * IMG + big["curtain_xs"][k].long()).to(device)
                 vals = 2.0 * big["curtains"][k][:, 0].to(device).float() - 1.0   # [A, Z] norm
                 acc[b].index_put_((pix,), vals, accumulate=True)
                 hits[b].index_put_((pix,), torch.ones_like(pix, dtype=hits.dtype),
@@ -64,7 +64,7 @@ def fill_batch(bigs, smalls, snapshots, name, args, device):
         for f in args.fills:
             diag = []
             filled = fill_scenes(f, vol, h, name, args, diag)
-            for b, (ys, xs) in enumerate(tracks):
+            for b, (ys, xs) in enumerate(cloudsat_tracks):
                 out[b]["fills"][f][n] = norm_to_stored(filled[b][:, ys, xs])
                 if diag:
                     out[b]["tv_convergence"][f][n] = diag[b]
@@ -80,9 +80,9 @@ def run(args):
     meta = torch.load(cache / "meta.pt", weights_only=False)
     name = meta["channel_names"][0]
     snapshots = args.snapshots or meta["snapshots"]
-    if snapshots[-1] > meta["sampling"]["n_chords"]:
+    if snapshots[-1] > meta["sampling"]["n_curtains"]:
         raise SystemExit(f"--snapshots {snapshots} past the sweep's "
-                         f"{meta['sampling']['n_chords']} chords")
+                         f"{meta['sampling']['n_curtains']} curtains")
     dest = cache / out_name(args)
     dest.mkdir(exist_ok=True)
     if rank == 0:
@@ -177,7 +177,7 @@ def main():
     p.add_argument("--cache_dir", required=True, help="an evaluate_fm_3d.py --out_dir")
     p.add_argument("--fills", nargs="+", default=["tv_moore"], choices=BATCHED_FILLS)
     p.add_argument("--snapshots", type=int, nargs="+", default=None,
-                   help="chord counts to fill at; default the sweep's own snapshots")
+                   help="curtain counts to fill at; default the sweep's own snapshots")
     p.add_argument("--tv_lambda", type=float, default=1.0)
     p.add_argument("--tv_l1", type=float, default=0.001,
                    help="l1 weight of tv_iso / tv_moore")

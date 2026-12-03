@@ -125,7 +125,7 @@ def _track(n, offset):
 
 
 def reference_batch(case="fdl", seed=0):
-    """A batch of B samples with ragged chord lengths (one fills the canvas), clear-sky
+    """A batch of B samples with ragged curtain lengths (one fills the canvas), clear-sky
     floor at -1 and padding filled, as `NormalizeCloudSat(pad_nan=False)` emits it."""
     g = torch.Generator().manual_seed(seed)
     channels = _CHANNELS[case]

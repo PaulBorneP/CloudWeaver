@@ -57,7 +57,7 @@ class Conditioner(nn.Module):
 
     def features(self, x):
         """Backbone features [B, D, H, W] in `x`'s frame (the rot90 augmentation applied and undone in
-        training). The chord sweeps run this once and re-select tokens per chord.
+        training). The curtain sweeps run this once and re-select tokens per curtain.
         """
         rot = self.training and self.rot90
         if rot:

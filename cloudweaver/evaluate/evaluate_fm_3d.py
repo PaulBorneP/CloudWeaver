@@ -2,24 +2,24 @@
 
 Per scene, two arms:
 - **oracle**: one `generate` on the real overpass (the model is asked for the scored curtain).
-- **sweep + fill**: `--n_chords` chords through the scene (`ChordProbe.sweep_sequential_batched`;
+- **sweep + fill**: `--n_curtains` curtains through the scene (`CurtainProbe.sweep_sequential_batched`;
   `--independent`: no context), the volume hole-filled by each of `--fills` (nn, tv_iso,
-  tv_moore, bilinear; `fills.py`) after n chords for n in `--snapshots`, read on the track.
+  tv_moore, bilinear; `fills.py`) after n curtains for n in `--snapshots`, read on the track.
 
-Scene r's chords and noise come from `sample_seed(--seed, sample_id)` (`--members M`: M draws
+Scene r's curtains and noise come from `sample_seed(--seed, sample_id)` (`--members M`: M draws
 per scene, `member_seed`), so a scene's draw does not depend on subset, batch or rank.
 
 Output (`--out_dir`): `track/<row>.pt` per scene (resumable, sharded `rank::world_size`),
-`curtains/<row>.pt` with every chord (not with `--no_curtains`), `plots/`, and after `--merge`
+`curtains/<row>.pt` with every curtain (not with `--no_curtains`), `plots/`, and after `--merge`
 `fm_3d.pt`: the stored-space cache `score` reads, oracle as `y_hat_profile_data_list`, the fills
 as `fill_profile_data_list[fill][n]`, `track_hit[n]`.
 
 The defaults are the paper's (3D) sweep (one seed of the ten `stack` combines):
     cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0
     ... --fills nn tv_moore bilinear                                 # Variational / Bilinear
-    ... --chord_sampler uniform --independent                        # Random + I
-    ... --chord_sampler parallel --independent --n_chords 256        # Parallel + I
-    ... --chord_sampler crisscross --n_chords 512                    # Criss-cross + S
+    ... --curtain_sampler uniform --independent                        # Random + I
+    ... --curtain_sampler parallel --independent --n_curtains 256        # Parallel + I
+    ... --curtain_sampler crisscross --n_curtains 512                    # Criss-cross + S
     srun --ntasks=4 ... cloudweaver sweep3d ... --world_size 4; cloudweaver sweep3d --merge --out_dir <same>
 """
 
@@ -55,7 +55,7 @@ from cloudweaver.evaluate.fills import BATCHED_FILLS, fill_scenes
 from cloudweaver.plotting.topview import target_water_path
 from cloudweaver.plotting.topview import IWP_LOG1P_RANGE, water_path
 from cloudweaver.plotting.scene import draw_scene_cond
-from cloudweaver.model.chord_probe import ChordProbe, draw_chords
+from cloudweaver.model.curtain_probe import CurtainProbe, draw_tracks
 from cloudweaver.plotting.style import CMAP, to_display
 
 DEC_PER_UNIT = 6.0          # stored [0, 1] is minmax log10 IWC over 1e-5..10 g m^-3: 6 decades
@@ -83,7 +83,7 @@ class CompiledUnderAutocast(torch.nn.Module):
 
 
 def sample_seed(seed, sample_id):
-    """One integer per (run seed, scene): its chords, sweep noise and oracle noise."""
+    """One integer per (run seed, scene): its curtains, sweep noise and oracle noise."""
     return int(np.random.SeedSequence([int(seed), int(sample_id)]).generate_state(1)[0])
 
 
@@ -133,11 +133,11 @@ def oracle(model, batch, seeds, autocast_ctx):
 
 def plot_scene(path, image, mask, target_iwp, tys, txs, maps, maes, cover, row, date, fills,
                vmax=IWP_LOG1P_RANGE[1]):
-    """Scene + measured track, then one column per snapshot: chords only, then each fill."""
+    """Scene + measured track, then one column per snapshot: curtains only, then each fill."""
     snaps = sorted(maps)
     n_r, n_c = 1 + len(fills), 1 + len(snaps)
     cmap = plt.get_cmap(CMAP).copy()
-    cmap.set_bad("0.85")                                  # grey = no chord crossed the column
+    cmap.set_bad("0.85")                                  # grey = no curtain crossed the column
     fig, axes = plt.subplots(n_r, n_c, figsize=(3.2 * n_c + 0.6, 3.3 * n_r),
                              constrained_layout=True, squeeze=False)
     axes[0, 0].set_title(f"cond — {draw_scene_cond(axes[0, 0], image, mask)}", fontsize=9)
@@ -155,31 +155,31 @@ def plot_scene(path, image, mask, target_iwp, tys, txs, maps, maes, cover, row, 
     for ax in axes[2:, 0]:
         ax.axis("off")
     for j, n in enumerate(snaps, start=1):
-        show(axes[0, j], maps[n]["chords"], f"{n} chords, {cover[n]:.0%} of columns hit")
+        show(axes[0, j], maps[n]["curtains"], f"{n} curtains, {cover[n]:.0%} of columns hit")
         for i, f in enumerate(fills, start=1):
             show(axes[i, j], maps[n][f], f"{f} @{n}: track MAE {maes[n][f]:.3f} dec")
     fig.colorbar(im, ax=axes[:, -1], fraction=0.05, label="log10(1 + IWP [g m⁻²])")
-    fig.suptitle(f"row {row} ({date}) — sequential chord sweep, IWP", fontsize=11)
+    fig.suptitle(f"row {row} ({date}) — sequential curtain sweep, IWP", fontsize=11)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=110)
     plt.close(fig)
 
 
 @torch.no_grad()
-def process_batch(model, probe, batch, rows, plot_rows, name, args, autocast_ctx, chords=None):
+def process_batch(model, probe, batch, rows, plot_rows, name, args, autocast_ctx, tracks=None):
     """-> per scene (small, big, maps) dicts.
 
     `batch` holds every scene `args.members` times in a row; `maps` is None unless the row is in
-    `plot_rows`; `chords` are pre-drawn chords (None: drawn in the sweep).
+    `plot_rows`; `tracks` are pre-drawn tracks (None: drawn in the sweep).
     """
     ch = model.gen_channels.index(name)
     M = args.members
     B = len(rows) * M
     if "sample_id" not in batch:
         raise SystemExit("batch has no sample_id: per-scene seeding needs FDLDataset's ids")
-    # oracle noise, chord draw, sweep noise: one integer per (run seed, scene, member)
+    # oracle noise, curtain draw, sweep noise: one integer per (run seed, scene, member)
     seeds = batch_seeds(args.seed, batch["sample_id"][::M].tolist(), M)
-    tracks = [real_track(batch["overpass_mask"][b], batch["raw_W"][b]) for b in range(B)]
+    cloudsat_tracks = [real_track(batch["overpass_mask"][b], batch["raw_W"][b]) for b in range(B)]
     target = model.target_channels(batch)[:, ch]
     y_oracle = oracle(model, batch, seeds, autocast_ctx)[:, ch]
 
@@ -193,21 +193,21 @@ def process_batch(model, probe, batch, rows, plot_rows, name, args, autocast_ctx
     def on_snapshot(n, vol, hits):
         for b in range(B):
             if maps[b] is not None:
-                maps[b][n] = {"chords": iwp(vol[b])}
+                maps[b][n] = {"curtains": iwp(vol[b])}
         for f in args.fills:
             t0 = time.time()
             filled = fill_scenes(f, vol, hits, name, args)
-            for b, (ys, xs) in enumerate(tracks):
+            for b, (ys, xs) in enumerate(cloudsat_tracks):
                 ys_t, xs_t = torch.as_tensor(ys), torch.as_tensor(xs)
                 filled_track[b][f][n] = norm_to_stored(filled[b][:, ys_t, xs_t])
                 hit[b][n] = (hits[b][ys_t, xs_t] > 0).cpu()
                 if maps[b] is not None:
                     maps[b][n][f] = iwp(filled[b])
-            print(f"{f} fill at {n} chords: {time.time() - t0:.0f}s")
+            print(f"{f} fill at {n} curtains: {time.time() - t0:.0f}s")
 
     curts, cols, n_ctx = probe.sweep_sequential_batched(
         model, batch, seeds, snapshot_at=args.snapshots, on_snapshot=on_snapshot,
-        chords=chords, keep_curtains=args.curtains, context=not args.independent)
+        tracks=tracks, keep_curtains=args.curtains, context=not args.independent)
 
     # one scene's members -> the stored arm: a leading member axis, none for a single member
     members = (lambda xs: xs[0]) if M == 1 else torch.stack
@@ -215,14 +215,14 @@ def process_batch(model, probe, batch, rows, plot_rows, name, args, autocast_ctx
     for s, row in enumerate(rows):
         b = s * M                                     # the scene's first row: member 0
         mem = range(b, b + M)
-        ys_r, xs_r = tracks[b]
+        ys_r, xs_r = cloudsat_tracks[b]
         w = len(xs_r)
         big = {
             # --no_curtains: `big` is built for the plots but not saved
             **({"curtains": [norm_to_stored(curts[s, b, :, :len(xs)].float(), dtype=torch.float16)
                              for s, (_, xs) in enumerate(cols[b])]} if curts is not None else {}),
-            "chord_ys": [torch.as_tensor(ys, dtype=torch.int16) for ys, _ in cols[b]],
-            "chord_xs": [torch.as_tensor(xs, dtype=torch.int16) for _, xs in cols[b]],
+            "curtain_ys": [torch.as_tensor(ys, dtype=torch.int16) for ys, _ in cols[b]],
+            "curtain_xs": [torch.as_tensor(xs, dtype=torch.int16) for _, xs in cols[b]],
             "n_ctx": n_ctx[:, b].to(torch.int32),
             "track_ys": torch.as_tensor(ys_r, dtype=torch.int16),
             "track_xs": torch.as_tensor(xs_r, dtype=torch.int16),
@@ -260,7 +260,7 @@ def mae_phys_mg(a, b):
 
 
 # meta keys a resume must agree with: anything that changes what a row's files hold
-RESUME_KEYS = ("chord_sampler", "seeding", "fills", "snapshots", "tv", "sampling", "members",
+RESUME_KEYS = ("curtain_sampler", "seeding", "fills", "snapshots", "tv", "sampling", "members",
                "arm")
 
 
@@ -296,13 +296,13 @@ def run(args):
         "checkpoint": str(ckpt),
         "split": SPLIT_KEYS[args.split], "channel_names": [name],
         "sampling": {"method": model.method, "steps": model.steps,
-                     "seed": args.seed, "n_chords": args.n_chords,
+                     "seed": args.seed, "n_curtains": args.n_curtains,
                      "autocast": "bf16" if device.type == "cuda" else "fp32"},
         "seeding": ("sample_seed(seed, sample_id)" if args.members == 1 else
                     "member_seed(seed, sample_id, member)"),
         "members": args.members,
         "arm": "independent" if args.independent else "sequential",
-        "chord_sampler": args.chord_sampler,
+        "curtain_sampler": args.curtain_sampler,
         "fills": list(args.fills),
         "snapshots": list(args.snapshots),
         "tv": {"lambda_tv": args.tv_lambda, "lambda_l1": args.tv_l1,
@@ -336,21 +336,21 @@ def run(args):
     loader = DataLoader(dataset, batch_size=scenes_per_batch, sampler=mine, shuffle=False,
                         num_workers=args.num_workers, collate_fn=channel_names_collate)
 
-    probe = ChordProbe(n_chords=args.n_chords, gen_batch=args.batch_size,
-                                 chord_sampler=args.chord_sampler, steps=args.steps,
+    probe = CurtainProbe(n_curtains=args.n_curtains, gen_batch=args.batch_size,
+                                 curtain_sampler=args.curtain_sampler, steps=args.steps,
                                  channel=name)
     autocast_ctx = (torch.autocast("cuda", dtype=torch.bfloat16)
                     if device.type == "cuda" else nullcontext())
 
-    # the next batch's chords are drawn on threads while this one sweeps (CPU-bound)
-    pool = ThreadPoolExecutor(max_workers=max(1, args.chord_threads))
+    # the next batch's curtains are drawn on threads while this one sweeps (CPU-bound)
+    pool = ThreadPoolExecutor(max_workers=max(1, args.draw_threads))
 
     def draw_ahead(batch):
-        """Submit one batch's chord draws -> a future per row (scene x member)."""
+        """Submit one batch's curtain draws -> a future per row (scene x member)."""
         if "sample_id" not in batch:
             raise SystemExit("batch has no sample_id: per-scene seeding needs FDLDataset's ids")
         H, W = batch["overpass_mask"].shape[-2:]
-        return [pool.submit(draw_chords, probe, sd, H, W, model.conditioner.mask_token_len)
+        return [pool.submit(draw_tracks, probe, sd, H, W, model.conditioner.mask_token_len)
                 for sd in batch_seeds(args.seed, batch["sample_id"].tolist(), M)]
 
     batches = iter(loader)
@@ -370,7 +370,7 @@ def run(args):
                  for k, v in batch.items()}
         t0 = time.time()
         results = process_batch(model, probe, batch, rows, plot_rows, name, args, autocast_ctx,
-                                chords=[f.result() for f in drawing])
+                                tracks=[f.result() for f in drawing])
         for b, (small, big, maps) in enumerate(results):
             if small["raw_W"] <= 0:
                 continue
@@ -382,8 +382,8 @@ def run(args):
                 ch = model.gen_channels.index(name)
                 b = b * M                             # tensors hold every scene M times
                 target_iwp = target_water_path(model, batch, b, ch, name, small["raw_W"])
-                # fraction of image columns some chord crossed (NaN IWP = never crossed)
-                cover = {n: float(np.mean(~np.isnan(maps[n]["chords"]))) for n in maps}
+                # fraction of image columns some curtain crossed (NaN IWP = never crossed)
+                cover = {n: float(np.mean(~np.isnan(maps[n]["curtains"]))) for n in maps}
                 (out_dir / "plots").mkdir(exist_ok=True)
                 torch.save({"maps": maps, "target": target_iwp, "track_ys": tys,
                             "track_xs": txs, "mae_dec": dec, "row": row,
@@ -476,14 +476,14 @@ def main():
     p.add_argument("--rows", type=int, nargs="*", default=None,
                    help="sweep exactly these rows of the split instead of the seeded subset (a scene's "
                         "draw depends on (seed, sample_id) only, so it matches its draw in any larger run)")
-    p.add_argument("--n_chords", type=int, default=200, help="curtains swept per scene")
-    p.add_argument("--chord_sampler", default="emptiest",
-                   choices=ChordProbe.CHORD_SAMPLERS,
-                   help="where each chord passes: the emptiest pixel (centre of the largest hole "
+    p.add_argument("--n_curtains", type=int, default=200, help="curtains swept per scene")
+    p.add_argument("--curtain_sampler", default="emptiest",
+                   choices=CurtainProbe.CURTAIN_SAMPLERS,
+                   help="where each curtain passes: the emptiest pixel (centre of the largest hole "
                         "so far) or a uniform random point; the angle is uniform either way")
     p.add_argument("--snapshots", type=int, nargs="+", default=None,
-                   help="chord counts (<= --n_chords) at which the running volume is filled "
-                        "(every --fills method) and scored; default just --n_chords")
+                   help="curtain counts (<= --n_curtains) at which the running volume is filled "
+                        "(every --fills method) and scored; default just --n_curtains")
     p.add_argument("--fills", nargs="+", default=["nn"], choices=BATCHED_FILLS,
                    help="hole fills run at each snapshot (see the module docstring)")
     p.add_argument("--plot_every", type=int, default=100,
@@ -497,7 +497,7 @@ def main():
                    help="ODE steps for the sweep and the oracle (the paper: 10)")
     p.add_argument("--sampling_method", default="euler", choices=["euler", "heun"])
     p.add_argument("--seed", type=int, default=0,
-                   help="scene r's oracle noise, chord draw and sweep noise all come from "
+                   help="scene r's oracle noise, curtain draw and sweep noise all come from "
                         "sample_seed(seed, sample_id): a new draw per scene, one per seed")
     p.add_argument("--tv_lambda", type=float, default=1.0)
     p.add_argument("--tv_l1", type=float, default=0.001, help="l1 weight of tv_iso / tv_moore")
@@ -507,12 +507,12 @@ def main():
                         "iteration is below this")
     p.add_argument("--batch_size", type=int, default=32,
                    help="rows (scenes x --members) swept in lockstep: one denoiser call solves "
-                        "chord s of all of them")
+                        "curtain s of all of them")
     p.add_argument("--independent", action="store_true",
-                   help="no chord gets context: sweep_independent, batched (same chords and "
+                   help="no curtain gets context: sweep_independent, batched (same curtains and "
                         "noise as the sequential sweep)")
     p.add_argument("--members", type=int, default=1,
-                   help="ensemble members per scene, each its own chords and noise "
+                   help="ensemble members per scene, each its own curtains and noise "
                         "(member_seed); must divide --batch_size")
     p.add_argument("--tv_batch", type=int, default=8,
                    help="scenes per TV-L1 solve; 1 = the exact per-scene fill")
@@ -522,11 +522,11 @@ def main():
                    help="generate's last pass in fp32 (Module.last_pass_fp32): clear sky exact, "
                         "~18 %% slower, twice the memory; the paper is bf16. Give it its own --out_dir")
     p.add_argument("--no_curtains", dest="curtains", action="store_false",
-                   help="don't write curtains/<row>.pt (every chord's curtain: ~8.6 MB per scene "
-                        "at 250 chords, 181 GB over the test split); track/ and plots/ are "
+                   help="don't write curtains/<row>.pt (every curtain's curtain: ~8.6 MB per scene "
+                        "at 250 curtains, 181 GB over the test split); track/ and plots/ are "
                         "unchanged, but fm_3d_fill.py & co. need curtains/")
-    p.add_argument("--chord_threads", type=int, default=8,
-                   help="threads drawing the next batch's chords while this one sweeps")
+    p.add_argument("--draw_threads", type=int, default=8,
+                   help="threads drawing the next batch's curtains while this one sweeps")
     p.add_argument("--num_workers", type=int, default=2)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--world_size", type=int, default=None,
@@ -534,9 +534,9 @@ def main():
     p.add_argument("--merge", action="store_true",
                    help="skip generation; gather track/*.pt into <out_dir>/fm_3d.pt")
     args = p.parse_args()
-    args.snapshots = sorted(set(args.snapshots or [args.n_chords]))
-    if args.snapshots[-1] > args.n_chords:
-        p.error(f"--snapshots {args.snapshots} past --n_chords {args.n_chords}")
+    args.snapshots = sorted(set(args.snapshots or [args.n_curtains]))
+    if args.snapshots[-1] > args.n_curtains:
+        p.error(f"--snapshots {args.snapshots} past --n_curtains {args.n_curtains}")
     if args.members < 1 or args.batch_size % args.members:
         p.error(f"--members {args.members} must divide --batch_size {args.batch_size}")
     if args.members > 1 and args.curtains and not args.merge:

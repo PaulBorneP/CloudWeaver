@@ -133,7 +133,7 @@ def graph_tv_l1_inpaint_3d(observed, mask, offsets, weights, lambda_tv=1.0, lamb
     """min_x lambda_tv * TV_N(x) + lambda_l1 * ||x - l1_ref||_1  s.t.  x[mask] == observed[mask]
 
     observed: (..., A, B, C); leading axes are independent volumes; NaN outside `mask` is safe.
-    mask: bool, broadcastable (a [..., 1, H, W] chord mask covers every level).
+    mask: bool, broadcastable (a [..., 1, H, W] curtain mask covers every level).
     l1_ref: what the l1 term pulls the holes toward (None: 0, clear sky).
     history: optional list; per check `it`, and per volume `rel` (hole-only relative change) and
         `energy`.

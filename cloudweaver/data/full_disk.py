@@ -7,7 +7,7 @@ holds every tile of its slot (`scripts/fdl_full_disk.py --check` compares them):
 - angles (bands 11-14): FDL's own formulas at the scan end time, one time per patch;
 - time channels: `fdl_date` reproduces the dataset's `stac:time_start`, which is the scan end
   read as Paris local time (1-2 h early);
-- band 15 (the overpass mask) is zero: the chord probe draws its own.
+- band 15 (the overpass mask) is zero: the curtain probe draws its own.
 """
 
 from datetime import datetime, timezone

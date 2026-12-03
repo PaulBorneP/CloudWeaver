@@ -72,7 +72,7 @@ integrated_3d:
   every_n_epochs: 20
   sample_id: 15604
   sample_split: test
-  n_chords: 400
-  chord_sampler: emptiest
+  n_curtains: 400
+  curtain_sampler: emptiest
   fill: nn
   seed: 0

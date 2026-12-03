@@ -66,7 +66,7 @@ def test_generate_samples_cadence(tmp_path):
 
 @pytest.mark.parametrize("sweep", ["independent", "sequential"])
 def test_integrated_3d(tmp_path, sweep):
-    cb = Plot3DIntegratedCallback(sample_id=100, save_dir=str(tmp_path), n_chords=3, gen_batch=2,
+    cb = Plot3DIntegratedCallback(sample_id=100, save_dir=str(tmp_path), n_curtains=3, gen_batch=2,
                                   sweep=sweep)
     cb._scene = {k: (v[:1] if torch.is_tensor(v) else v) for k, v in _batch().items()}
     cb._run(_trainer(), _module(), "val")

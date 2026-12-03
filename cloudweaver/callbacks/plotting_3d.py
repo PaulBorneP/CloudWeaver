@@ -1,11 +1,11 @@
-"""In-training 3D probe on one pinned scene: a chord sweep (`ChordProbe`), its holes filled, drawn as
+"""In-training 3D probe on one pinned scene: a curtain sweep (`CurtainProbe`), its holes filled, drawn as
 water paths: | scene | 6.2 um | raw sweep | filled |.
 """
 import matplotlib.pyplot as plt
 
 from cloudweaver.callbacks.base import PlotCallback
 from cloudweaver.callbacks.pinned import read_by_ids
-from cloudweaver.model.chord_probe import ChordProbe
+from cloudweaver.model.curtain_probe import CurtainProbe
 from cloudweaver.plotting.scene import draw_scene_cond, draw_wv, scene_bands
 from cloudweaver.plotting.style import bounds, label
 from cloudweaver.plotting.topview import draw_iwp_map, water_path
@@ -14,7 +14,7 @@ from cloudweaver.utils.tv_inpaint import inpaint_volume
 
 
 class Plot3DIntegratedCallback(PlotCallback):
-    """Args (beyond `PlotCallback`'s and `ChordProbe`'s):
+    """Args (beyond `PlotCallback`'s and `CurtainProbe`'s):
         sample_id: the scene, by `sample_id`, read from `sample_split` (plotted, never scored).
         fill: "nn" (3D nearest neighbour) or "tv" (TV-L1: tv_lambda, tv_l1, tv_iters).
         sweep: "independent", "sequential", or "auto" (sequential iff the model has the
@@ -25,8 +25,8 @@ class Plot3DIntegratedCallback(PlotCallback):
     FILLS = ("nn", "tv")
 
     def __init__(self, sample_id=None, save_dir="plots_3d", stages=("val",), every_n_epochs=1,
-                 sample_split="val", gen_batch=256, steps=None, n_chords=400,
-                 chord_sampler="emptiest", seed=0, channel=None, fill="nn", tv_lambda=1.0,
+                 sample_split="val", gen_batch=256, steps=None, n_curtains=400,
+                 curtain_sampler="emptiest", seed=0, channel=None, fill="nn", tv_lambda=1.0,
                  tv_l1=0.1, tv_iters=2000, sweep="auto"):
         super().__init__(save_dir, stages, every_n_epochs)
         if sweep not in self.SWEEPS:
@@ -35,8 +35,8 @@ class Plot3DIntegratedCallback(PlotCallback):
             raise ValueError(f"unknown fill {fill!r}; valid: {list(self.FILLS)}")
         if sample_split not in self.STAGES:
             raise ValueError(f"unknown sample_split {sample_split!r}; valid: {list(self.STAGES)}")
-        self.probe = ChordProbe(gen_batch=gen_batch, steps=steps, n_chords=n_chords,
-                                chord_sampler=chord_sampler, seed=seed, channel=channel)
+        self.probe = CurtainProbe(gen_batch=gen_batch, steps=steps, n_curtains=n_curtains,
+                                curtain_sampler=curtain_sampler, seed=seed, channel=channel)
         self.sample_id = None if sample_id is None else int(sample_id)
         self.sample_split = sample_split
         self.sweep = sweep
@@ -90,10 +90,10 @@ class Plot3DIntegratedCallback(PlotCallback):
         fig.colorbar(imw, ax=axes[1], fraction=0.046, pad=0.02, label="BT (K)")
 
         cov = 100.0 * (hits > 0).mean()
-        kind = (f"{self.probe.chord_sampler} "
+        kind = (f"{self.probe.curtain_sampler} "
                 f"{'sequential' if self.is_sequential(pl_module) else 'independent'}")
         draw_iwp_map(axes[2], water_path(vol, name),
-                     title=f"{out['n_masks']} {kind} chords\n{cov:.0f}% coverage")
+                     title=f"{out['n_masks']} {kind} curtains\n{cov:.0f}% coverage")
         im = draw_iwp_map(axes[3], water_path(vol_filled, name),
                           title=fill_label)
         fig.colorbar(im, ax=axes[3], fraction=0.046, pad=0.02,

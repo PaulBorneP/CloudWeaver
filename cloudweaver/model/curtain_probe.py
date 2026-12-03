@@ -1,12 +1,12 @@
-"""The chord probe: a trained model swept over synthetic overpasses to build a 3D volume.
+"""The curtain probe: a trained model swept over synthetic overpasses to build a 3D volume.
 
-A chord is a 1-px line across the image (`random_chords`). Its tokens are selected as in
-training (`Conditioner.select_tokens`, row-major) and its generated curtain is painted back on
-its pixels through the `cols` pairing of `encode_cond_for_chords`. The backbone runs once per
-scene; each chord only re-selects tokens.
+A track is a 1-px line across the image (`random_tracks`). Its tokens are selected as in
+training (`Conditioner.select_tokens`, row-major) and the curtain generated under it is painted back on
+its pixels through the `cols` pairing of `encode_cond_for_tracks`. The backbone runs once per
+scene; each track only re-selects tokens.
 
-  * `sweep_independent`: every chord on its own; overlaps averaged.
-  * `sweep_sequential`: one chord at a time, each given the pixels already painted as clean
+  * `sweep_independent`: every curtain on its own; overlaps averaged.
+  * `sweep_sequential`: one curtain at a time, each given the pixels already painted as clean
     inpainting context.
   * `sweep_sequential_batched`: the sequential sweep for B scenes at once, optionally from a
     partly painted volume (`state`).
@@ -24,24 +24,24 @@ from cloudweaver.plotting.style import to_display
 from cloudweaver.plotting.topview import water_path
 
 
-# ------------------------------------------------------------------- chord <-> column geometry
-def draw_chords(probe, seed, H, W, n_tok, painted=None):
-    """One scene's chords for `sweep_sequential_batched` -> [(ys, xs)] * n_chords.
+# ------------------------------------------------------------------- track <-> column geometry
+def draw_tracks(probe, seed, H, W, n_tok, painted=None):
+    """One scene's curtains for `sweep_sequential_batched` -> [(ys, xs)] * n_curtains.
 
     Drawn with `seed` on a shallow copy of `probe` (thread-safe), pixels row-major, cropped to
-    `n_tok`; `painted` [H, W] is passed to `random_chords`.
+    `n_tok`; `painted` [H, W] is passed to `random_tracks`.
     """
     p = copy.copy(probe)
     p.seed = int(seed)
-    chords = []
-    for ys, xs in p.random_chords(H, W, painted):
+    tracks = []
+    for ys, xs in p.random_tracks(H, W, painted):
         order = np.lexsort((xs, ys))[:n_tok]
-        chords.append((ys[order], xs[order]))
-    return chords
+        tracks.append((ys[order], xs[order]))
+    return tracks
 
 
 def context_from_volume(ys, xs, acc, hits, n_cols):
-    """Clean context for one chord from the running volume -> (known [1, n_gen, L, N],
+    """Clean context for one curtain from the running volume -> (known [1, n_gen, L, N],
     known_mask [1, 1, 1, N], n_ctx). `acc` [n_gen, L, H, W] / `hits` [H, W]: running sum / count,
     normalized space.
     """
@@ -65,27 +65,27 @@ def _progress(msg, end=False):
 
 
 # ------------------------------------------------------------------------------------- probe
-class ChordProbe:
+class CurtainProbe:
     """Args:
         gen_batch: curtains per `generate` call (scenes per backbone pass in the batched sweep).
         steps: ODE steps (None: the model's).
-        n_chords: chords per scene.
-        chord_sampler: where each chord passes (`random_chords`).
-        seed: seeds the chord draw and the noise.
+        n_curtains: curtains per scene.
+        curtain_sampler: where each curtain passes (`random_tracks`).
+        seed: seeds the curtain draw and the noise.
         channel: the channel the volume holds (None: iwc if generated, else the last).
     """
 
-    CHORD_SAMPLERS = ("uniform", "emptiest", "parallel", "crisscross")
+    CURTAIN_SAMPLERS = ("uniform", "emptiest", "parallel", "crisscross")
 
-    def __init__(self, gen_batch=256, steps=None, n_chords=400, chord_sampler="emptiest",
+    def __init__(self, gen_batch=256, steps=None, n_curtains=400, curtain_sampler="emptiest",
                  seed=0, channel=None):
-        if chord_sampler not in self.CHORD_SAMPLERS:
-            raise ValueError(f"unknown chord_sampler {chord_sampler!r}; "
-                             f"valid: {list(self.CHORD_SAMPLERS)}")
+        if curtain_sampler not in self.CURTAIN_SAMPLERS:
+            raise ValueError(f"unknown curtain_sampler {curtain_sampler!r}; "
+                             f"valid: {list(self.CURTAIN_SAMPLERS)}")
         self.gen_batch = gen_batch
         self.steps = steps
-        self.n_chords = n_chords
-        self.chord_sampler = chord_sampler
+        self.n_curtains = n_curtains
+        self.curtain_sampler = curtain_sampler
         self.seed = seed
         self.channel = channel
 
@@ -93,37 +93,37 @@ class ChordProbe:
         names = list(model.gen_channels)
         return self.channel or ("iwc" if "iwc" in names else names[-1])
 
-    # ---- the chords ------------------------------------------------------------------
-    def random_chords(self, H, W, painted=None):
-        """`n_chords` 1-px chords as ordered pixel paths [(ys, xs), ...], each pixel once.
+    # ---- the tracks --------------------------------------------------------------------
+    def random_tracks(self, H, W, painted=None):
+        """`n_curtains` 1-px tracks as ordered pixel paths [(ys, xs), ...], each pixel once.
 
         - ``emptiest``: through the centre of the largest hole so far (the pixel farthest from every
-          chord), at a uniform random angle; the first chord is ``uniform``.
+          track), at a uniform random angle; the first track is ``uniform``.
         - ``uniform``: through a uniform random point, at a uniform random angle.
-        - ``parallel``: the image rows, top to bottom (``n_chords = H`` covers every pixel once).
-        - ``crisscross``: row 0, column 0, row 1, column 1, ... (``n_chords = H + W`` covers every
+        - ``parallel``: the image rows, top to bottom (``n_curtains = H`` covers every pixel once).
+        - ``crisscross``: row 0, column 0, row 1, column 1, ... (``n_curtains = H + W`` covers every
           pixel twice).
 
         `painted` [H, W] marks pixels already in the volume, which ``emptiest`` avoids.
         """
-        if self.chord_sampler in ("parallel", "crisscross"):
+        if self.curtain_sampler in ("parallel", "crisscross"):
             rows = [(np.full(W, i), np.arange(W)) for i in range(H)]
             cols = [(np.arange(H), np.full(H, j)) for j in range(W)]
-            lines = (rows if self.chord_sampler == "parallel" else
+            lines = (rows if self.curtain_sampler == "parallel" else
                      [ln for i in range(max(H, W)) for ln in (rows[i:i + 1] + cols[i:i + 1])])
-            if self.n_chords > len(lines):
-                raise ValueError(f"{self.chord_sampler} has {len(lines)} lines, "
-                                 f"n_chords={self.n_chords}")
-            return lines[:self.n_chords]
+            if self.n_curtains > len(lines):
+                raise ValueError(f"{self.curtain_sampler} has {len(lines)} lines, "
+                                 f"n_curtains={self.n_curtains}")
+            return lines[:self.n_curtains]
         rng = np.random.default_rng(int(self.seed))
         diag = float(np.hypot(H, W))
         t = np.arange(-diag, diag, 1.0)
         painted = (np.zeros((H, W), dtype=bool) if painted is None
                    else np.array(painted, dtype=bool))
-        chords = []
-        while len(chords) < self.n_chords:
-            if self.chord_sampler == "emptiest" and painted.any():
-                gap = distance_transform_edt(~painted)       # px to the nearest chord
+        tracks = []
+        while len(tracks) < self.n_curtains:
+            if self.curtain_sampler == "emptiest" and painted.any():
+                gap = distance_transform_edt(~painted)       # px to the nearest track
                 far = np.flatnonzero(gap == gap.max())
                 y0, x0 = divmod(int(rng.choice(far)), W)     # integer = that pixel's centre
             else:
@@ -136,16 +136,16 @@ class ChordProbe:
             if xs.size == 0:                                # (can't happen: p0 is inside)
                 continue
             new = np.r_[True, (np.diff(xs) != 0) | (np.diff(ys) != 0)]
-            chords.append((ys[new], xs[new]))
+            tracks.append((ys[new], xs[new]))
             painted[ys, xs] = True
-        return chords
+        return tracks
 
-    # ---- conditioning: backbone once, tokens re-selected per chord -------------------
+    # ---- conditioning: backbone once, tokens re-selected per curtain -------------------
     @torch.no_grad()
-    def encode_cond_for_chords(self, model, sub_batch, chords):
-        """Per-chord conditioning -> (tokens [S, n_tok, D], key masks [S, n_tok], cols).
+    def encode_cond_for_tracks(self, model, sub_batch, tracks):
+        """Per-curtain conditioning -> (tokens [S, n_tok, D], key masks [S, n_tok], cols).
 
-        `cols[s] = (ys, xs)`: the pixel of each of chord s's curtain columns, row-major, cropped to
+        `cols[s] = (ys, xs)`: the pixel of each of curtain s's columns, row-major, cropped to
         `mask_token_len`. Every paint-back must use it.
         """
         c = model.conditioner
@@ -155,12 +155,12 @@ class ChordProbe:
         dev = feat.device
 
         cols = []
-        for ys, xs in chords:
+        for ys, xs in tracks:
             order = np.lexsort((xs, ys))
             cols.append((ys[order[:L]], xs[order[:L]]))
         feat = feat.flatten(2).transpose(1, 2)           # [1, H*W, D]
-        masks = torch.zeros(len(chords), H, W, device=dev)
-        for s, (ys, xs) in enumerate(chords):
+        masks = torch.zeros(len(tracks), H, W, device=dev)
+        for s, (ys, xs) in enumerate(tracks):
             masks[s, torch.as_tensor(ys), torch.as_tensor(xs)] = 1.0
         chunks = [c.select_tokens(feat.expand(mb.shape[0], -1, -1), mb)
                   for mb in masks.split(self.gen_batch)]
@@ -168,18 +168,18 @@ class ChordProbe:
                 torch.cat([km for _, km in chunks], 0), cols)
 
     def noise(self, model, device, seed=None):
-        """The sweep's seeded noise [1, n_gen, L, N], shared by every chord."""
+        """The sweep's seeded noise [1, n_gen, L, N], shared by every curtain."""
         L, ALONG = model.img_size
         g = torch.Generator(device=device).manual_seed(int(self.seed if seed is None else seed))
         return model.noise_scale * torch.randn(1, model.out_channels, L, ALONG, generator=g,
                                                device=device)
 
-    def prepare(self, model, sub_batch, chords=None):
-        """-> (cols, tokens, key masks, z0) for one scene: its chords (drawn if None)."""
+    def prepare(self, model, sub_batch, tracks=None):
+        """-> (cols, tokens, key masks, z0) for one scene: its curtains (drawn if None)."""
         real_mask = sub_batch["overpass_mask"][0]
-        if chords is None:
-            chords = self.random_chords(*real_mask.shape[-2:])
-        conds, cond_masks, cols = self.encode_cond_for_chords(model, sub_batch, chords)
+        if tracks is None:
+            tracks = self.random_tracks(*real_mask.shape[-2:])
+        conds, cond_masks, cols = self.encode_cond_for_tracks(model, sub_batch, tracks)
         return cols, conds, cond_masks, self.noise(model, real_mask.device)
 
     # ---- the ODE solve ---------------------------------------------------------------
@@ -210,14 +210,14 @@ class ChordProbe:
 
     # ---- the volume ------------------------------------------------------------------
     def accumulate(self, curts, cols, shape, name):
-        """[S, L, N] display-space curtains -> (vol [L, H, W], spread [H, W], hits, iwp_per_chord).
+        """[S, L, N] display-space curtains -> (vol [L, H, W], spread [H, W], hits, iwp_per_curtain).
 
-        Overlaps are averaged; `spread` is the std of the overlapping chords' IWP.
+        Overlaps are averaged; `spread` is the std of the overlapping curtains' IWP.
         """
         L, H, W = shape
         acc = np.zeros((L, H, W)); hits = np.zeros((H, W))
         s1 = np.zeros((H, W)); s2 = np.zeros((H, W))
-        iwp_chord = []
+        iwp_curtain = []
         for s, (ys, xs) in enumerate(cols):
             col = curts[s][:, :len(xs)]
             acc[:, ys, xs] += col
@@ -226,7 +226,7 @@ class ChordProbe:
             iwp = water_path(col[:, :, None], name)[:, 0]
             s1[ys, xs] += iwp
             s2[ys, xs] += iwp ** 2
-            iwp_chord.append(float(np.mean(iwp)))
+            iwp_curtain.append(float(np.mean(iwp)))
         obs = hits > 0
         vol = np.full((L, H, W), np.nan, dtype=np.float32)
         vol[:, obs] = (acc[:, obs] / hits[obs]).astype(np.float32)
@@ -234,13 +234,13 @@ class ChordProbe:
         var = np.divide(s2, hits, out=np.zeros_like(s2), where=obs) - mean ** 2
         spread = np.full((H, W), np.nan)
         spread[hits > 1] = np.sqrt(np.clip(var[hits > 1], 0, None))
-        return vol, spread, hits, np.asarray(iwp_chord)
+        return vol, spread, hits, np.asarray(iwp_curtain)
 
     # ---- the sweeps ------------------------------------------------------------------
     @torch.no_grad()
     def sweep_independent(self, model, sub_batch):
-        """Every chord generated on its own, overlaps averaged -> dict(vol [L, H, W] display space,
-        NaN where unpainted, spread, hits, iwp_chord, ctx_chord, n_masks).
+        """Every curtain generated on its own, overlaps averaged -> dict(vol [L, H, W] display space,
+        NaN where unpainted, spread, hits, iwp_curtain, ctx_curtain, n_masks).
         """
         name = self.channel_name(model)
         cols, conds, cond_masks, z0 = self.prepare(model, sub_batch)
@@ -250,21 +250,21 @@ class ChordProbe:
         L, _ = model.img_size
         H, W = sub_batch["overpass_mask"].shape[-2:]
         vol, spread, hits, iwp = self.accumulate(curts, cols, (L, H, W), name)
-        return dict(vol=vol, spread=spread, hits=hits, iwp_chord=iwp,
-                    ctx_chord=np.zeros(len(cols)), n_masks=len(cols))
+        return dict(vol=vol, spread=spread, hits=hits, iwp_curtain=iwp,
+                    ctx_curtain=np.zeros(len(cols)), n_masks=len(cols))
 
     @torch.no_grad()
     def sweep_sequential(self, model, sub_batch, desc="", masks=None):
-        """One chord at a time, each conditioned on the volume built so far -> `sweep_independent`'s
+        """One curtain at a time, each conditioned on the volume built so far -> `sweep_independent`'s
         dict + `curts` [S, L, N] (display space) and `cols`.
 
-        `masks` [S, H, W] replaces the random draw with explicit chords, solved in that order.
+        `masks` [S, H, W] replaces the random draw with explicit curtains, solved in that order.
         """
         name = self.channel_name(model)
-        chords = (None if masks is None else
+        tracks = (None if masks is None else
                   [np.nonzero(m) for m in (masks.cpu().numpy() if torch.is_tensor(masks)
                                           else np.asarray(masks)) > 0])
-        cols, conds, cond_masks, z0 = self.prepare(model, sub_batch, chords)
+        cols, conds, cond_masks, z0 = self.prepare(model, sub_batch, tracks)
         ch = model.gen_channels.index(name)
         L, ALONG = model.img_size
         H, W = sub_batch["overpass_mask"].shape[-2:]
@@ -274,7 +274,7 @@ class ChordProbe:
 
         autocast_ = (torch.autocast("cuda", dtype=torch.bfloat16) if dev.type == "cuda"
                      else nullcontext())
-        curts, ctx_chord = [], []
+        curts, ctx_curtain = [], []
         t0 = time.time()
         with self.steps_override(model), autocast_:
             for s, (ys_np, xs_np) in enumerate(cols):
@@ -286,31 +286,31 @@ class ChordProbe:
                 acc[:, :, ys, xs] += out[0, :, :, :len(xs)]
                 hits_t[ys, xs] += 1
                 curts.append(out[0, ch].cpu().numpy())
-                ctx_chord.append(n_ctx)
+                ctx_curtain.append(n_ctx)
                 if s % 25 == 0:
-                    _progress(f"{desc} chord {s}/{len(cols)} | ctx {n_ctx:4d} cols | "
+                    _progress(f"{desc} curtain {s}/{len(cols)} | ctx {n_ctx:4d} cols | "
                               f"{time.time() - t0:5.0f}s")
-        _progress(f"{desc} {len(cols)} chords in {time.time() - t0:.0f}s"
-                  f" ({1000 * (time.time() - t0) / len(cols):.0f} ms/chord)", end=True)
+        _progress(f"{desc} {len(cols)} curtains in {time.time() - t0:.0f}s"
+                  f" ({1000 * (time.time() - t0) / len(cols):.0f} ms/curtain)", end=True)
         curts = to_display(np.stack(curts), name)
         vol, spread, hits, iwp = self.accumulate(curts, cols, (L, H, W), name)
-        return dict(vol=vol, spread=spread, hits=hits, iwp_chord=iwp,
-                    ctx_chord=np.asarray(ctx_chord), n_masks=len(cols),
+        return dict(vol=vol, spread=spread, hits=hits, iwp_curtain=iwp,
+                    ctx_curtain=np.asarray(ctx_curtain), n_masks=len(cols),
                     curts=curts, cols=cols)
 
     @torch.no_grad()
     def sweep_sequential_batched(self, model, batch, seeds, snapshot_at=(), on_snapshot=None,
-                                 chords=None, keep_curtains=True, context=True, state=None,
+                                 tracks=None, keep_curtains=True, context=True, state=None,
                                  cond_feat=None):
-        """`sweep_sequential` for B scenes at once: step s solves chord s of every scene.
+        """`sweep_sequential` for B scenes at once: step s solves curtain s of every scene.
 
-        Scene b's chords and noise come from `seeds[b]`, as a per-scene sweep would draw them.
-        `chords` [B][S] of (ys, xs): pre-drawn by `draw_chords` (None: drawn here).
-        `context=False`: no context, overlaps averaged (`sweep_independent` on the same chords).
+        Scene b's curtains and noise come from `seeds[b]`, as a per-scene sweep would draw them.
+        `tracks` [B][S] of (ys, xs): pre-drawn by `draw_tracks` (None: drawn here).
+        `context=False`: no context, overlaps averaged (`sweep_independent` on the same curtains).
         `state` = {"acc": [B, H, W, n_gen, L], "hits": [B, H, W]}: start from a partly painted volume
-            (normalized running sums), updated in place; `chords` must then be None.
+            (normalized running sums), updated in place; `tracks` must then be None.
         `cond_feat` [B, D, H, W]: backbone features computed elsewhere (the full-disk run).
-        `on_snapshot(n, vol [B, L, H, W], hits)` is called after n chords, for n in `snapshot_at`.
+        `on_snapshot(n, vol [B, L, H, W], hits)` is called after n curtains, for n in `snapshot_at`.
 
         Returns (curts [S, B, L, N] fp16 normalized on the CPU, or None without `keep_curtains`;
         cols [B][S]; n_ctx [S, B]).
@@ -323,21 +323,21 @@ class ChordProbe:
         B = masks_real.shape[0]
         H, W = masks_real.shape[-2:]
         dev = masks_real.device
-        S = self.n_chords
+        S = self.n_curtains
 
-        # per scene: chords, cols and noise, exactly as prepare / encode_cond_for_chords
-        if state is not None and chords is not None:
-            raise ValueError("state: chords are drawn from the painted state, pass chords=None")
+        # per scene: curtains, cols and noise, exactly as prepare / encode_cond_for_tracks
+        if state is not None and tracks is not None:
+            raise ValueError("state: tracks are drawn from the painted state, pass tracks=None")
         painted = ([None] * B if state is None
                    else list((state["hits"] > 0).cpu().numpy()))
-        cols = (chords if chords is not None
-                else [draw_chords(self, sd, H, W, n_tok, pt) for sd, pt in zip(seeds, painted)])
+        cols = (tracks if tracks is not None
+                else [draw_tracks(self, sd, H, W, n_tok, pt) for sd, pt in zip(seeds, painted)])
         if len(cols) != B or any(len(per) != S for per in cols):
-            raise ValueError(f"chords: need {B} scenes x {S} chords, got "
+            raise ValueError(f"tracks: need {B} scenes x {S} tracks, got "
                              f"{[len(per) for per in cols]}")
         z0 = torch.cat([self.noise(model, dev, sd) for sd in seeds])
 
-        # every chord's pixels, zero-padded to n_tok, in one host -> device copy
+        # every curtain's pixels, zero-padded to n_tok, in one host -> device copy
         ys_np = np.zeros((S, B, n_tok), dtype=np.int64)
         xs_np = np.zeros((S, B, n_tok), dtype=np.int64)
         len_np = np.zeros((S, B), dtype=np.int64)
@@ -378,9 +378,9 @@ class ChordProbe:
                 ys, xs, valid = ys_all[s], xs_all[s], valid_all[s]       # [B, n_tok]
                 wt = valid.to(hits.dtype)
                 # a padding slot is pixel (0, 0) with weight 0
-                chord_mask = torch.zeros(B, H * W, device=dev).scatter_add_(
+                track_mask = torch.zeros(B, H * W, device=dev).scatter_add_(
                     1, ys * W + xs, wt).view(B, H, W)
-                tokens, key_mask = c.select_tokens(feat, chord_mask)
+                tokens, key_mask = c.select_tokens(feat, track_mask)
 
                 h = hits[bi, ys, xs]                                     # [B, n_tok]
                 seen = (h > 0) & valid if context else torch.zeros_like(valid)
@@ -406,10 +406,10 @@ class ChordProbe:
                                       float("nan")).permute(0, 3, 1, 2)   # [B, L, H, W]
                     on_snapshot(s + 1, vol, hits)
                 if s % 25 == 0:
-                    _progress(f"batch of {B}: chord {s}/{S} | mean ctx "
+                    _progress(f"batch of {B}: curtain {s}/{S} | mean ctx "
                               f"{float(n_ctx[-1].float().mean()):5.1f} cols | "
                               f"{time.time() - t0:5.0f}s")
         n_ctx = torch.stack(n_ctx).cpu()      # waits for the last step: the timing below is real
-        _progress(f"batch of {B}: {S} chords in {time.time() - t0:.0f}s "
+        _progress(f"batch of {B}: {S} curtains in {time.time() - t0:.0f}s "
                   f"({1000 * (time.time() - t0) / S:.0f} ms/step)", end=True)
         return (torch.stack(curts).cpu() if keep_curtains else None), cols, n_ctx

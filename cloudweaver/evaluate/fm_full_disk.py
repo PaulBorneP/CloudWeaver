@@ -1,7 +1,7 @@
 """3D ice cloud over a SEVIRI full disk: 256 px tiles, each inpainted from its overlap with earlier ones.
 
 The disk (`scripts/fdl_full_disk.py`'s `full_disk.tif`) is cut into tiles every `--stride` px.
-Each tile is swept like a test scene (`ChordProbe.sweep_sequential_batched`), starting from the
+Each tile is swept like a test scene (`CurtainProbe.sweep_sequential_batched`), starting from the
 volume the tiles before it painted in its overlap, so clouds continue across tile edges. Tiles
 are solved in waves (`tile_waves`: 2i + j), which gives each tile the state a one-at-a-time
 raster sweep would.
@@ -13,13 +13,13 @@ Tiles lie on the disk with every pixel within `--max-satz` (70 deg, the most obl
 to a finished run; `--refine` adds a pass over tiles shifted by stride / 2.
 
 Output (`--out-dir`): meta.json, acc.npy / hits.npy (running sums, normalized; volume = acc /
-hits), progress.json (resumable per wave), iwp_{chords,filled}.npy, cth / cbh, overview.png,
+hits), progress.json (resumable per wave), iwp_{curtains,filled}.npy, cth / cbh, overview.png,
 curtain.png, and summary.json: the seam ratio (neighbour differences across tile edges over all
 neighbour differences, ~1 = invisible seams) and, if the slot has FDL tiles, the MAE against
 their CloudSat curtains.
 
     cloudweaver full-disk --whole-disk                             # the paper's figure
-    cloudweaver full-disk --bbox -10 30 30 60 --n-chords 100       # Europe, quick
+    cloudweaver full-disk --bbox -10 30 30 60 --n-curtains 100       # Europe, quick
     cloudweaver full-disk --finalize-only --out-dir <run>          # redo the products
 """
 
@@ -56,7 +56,7 @@ from cloudweaver.evaluate.common import load_hardware, load_model  # noqa: E402
 from cloudweaver.evaluate.common import build_dataset  # noqa: E402
 from cloudweaver.evaluate.evaluate_fm_3d import real_track  # noqa: E402
 from cloudweaver.plotting.topview import cloud_heights, log_field, water_path  # noqa: E402
-from cloudweaver.model.chord_probe import ChordProbe  # noqa: E402
+from cloudweaver.model.curtain_probe import CurtainProbe  # noqa: E402
 from cloudweaver.plotting.style import (CMAP, LEVEL_M, bounds, label,  # noqa: E402
                                 level_altitudes_km, to_display)
 from cloudweaver.plotting.curtain import add_colorbar
@@ -71,11 +71,11 @@ IWP_V = (0.0, 4.0)
 HEIGHT_V = (4.0, 18.0)
 THICK_V = (0.0, 13.0)
 # meta keys a resume must agree with: anything that changes what acc / hits hold
-RESUME_KEYS = ("slot", "ckpt", "stride", "window", "max_satz", "n_chords",
-               "chord_sampler", "sampling", "seed", "context", "tiles", "extended_from",
+RESUME_KEYS = ("slot", "ckpt", "stride", "window", "max_satz", "n_curtains",
+               "curtain_sampler", "sampling", "seed", "context", "tiles", "extended_from",
                "refine_tiles", "cond_stride")     # absent from meta.json unless --refine / --cond-stride
 # what an --extend-from run must share with the run it extends (window and tiles may grow)
-EXTEND_KEYS = ("slot", "ckpt", "stride", "n_chords", "chord_sampler",
+EXTEND_KEYS = ("slot", "ckpt", "stride", "n_curtains", "curtain_sampler",
                "sampling", "seed", "context", "gen_channels", "channel", "cond_stride")
 
 
@@ -99,12 +99,12 @@ def parse_args():
                    help="every tile with a pixel on the disk, no satellite-zenith limit")
     p.add_argument("--extend-from", default=None,
                    help="a finished run's out dir: copy its volume, solve only the tiles it lacks")
-    p.add_argument("--n-chords", type=int, default=200, help="chords per tile = ODE solves (the paper: 200)")
-    p.add_argument("--chord-sampler", default="emptiest",
-                   choices=ChordProbe.CHORD_SAMPLERS)
+    p.add_argument("--n-curtains", type=int, default=200, help="curtains per tile = ODE solves (the paper: 200)")
+    p.add_argument("--curtain-sampler", default="emptiest",
+                   choices=CurtainProbe.CURTAIN_SAMPLERS)
     p.add_argument("--steps", type=int, default=10, help="ODE steps (the paper: 10)")
     p.add_argument("--sampling-method", default="euler", choices=["euler", "heun"])
-    p.add_argument("--seed", type=int, default=0, help="tile chords + noise: (seed, row0, col0)")
+    p.add_argument("--seed", type=int, default=0, help="tile curtains + noise: (seed, row0, col0)")
     p.add_argument("--channel", default=None, help="mapped channel; default iwc if generated")
     p.add_argument("--batch-size", type=int, default=16, help="tiles per solve, within a wave")
     p.add_argument("--refine", action="store_true",
@@ -120,7 +120,7 @@ def parse_args():
                         "whichever split they are in)")
     p.add_argument("--graticule", action="store_true",
                    help="draw lon/lat lines on the overview panels")
-    p.add_argument("--no-chords-panel", action="store_true",
+    p.add_argument("--no-curtains-panel", action="store_true",
                    help="overview as scene | filled IWP only, the layout icn_full_disk.py draws")
     p.add_argument("--fdl-border", action="store_true",
                    help="outline the FDL dataset's coverage (every MSG tile) on the maps")
@@ -131,7 +131,7 @@ def parse_args():
 
 
 def tile_seed(seed, row0, col0):
-    """One integer per (run seed, tile position): its chords and its sweep noise."""
+    """One integer per (run seed, tile position): its curtains and its sweep noise."""
     return int(np.random.SeedSequence([int(seed), int(row0), int(col0)]).generate_state(1)[0])
 
 
@@ -208,7 +208,7 @@ def plan(args, src):
 
 
 def default_out_dir(args, slot):
-    tag = f"{slot.split('-')[0]}_{scan_end_time(slot):%Y%m%d%H%M}_s{args.stride}_n{args.n_chords}"
+    tag = f"{slot.split('-')[0]}_{scan_end_time(slot):%Y%m%d%H%M}_s{args.stride}_n{args.n_curtains}"
     if args.bbox is not None:
         tag += "_bbox" + "_".join(f"{v:g}" for v in args.bbox)
     if args.window is not None:
@@ -300,8 +300,8 @@ def solve(args, model, cfg, src, slot, window, tiles, out_dir, meta):
     if args.cond_stride:
         cond_num, cond_den = cond_canvas(args, model, tf, src, date, window,
                                          list(tiles) + todo_refine, dev)
-    probe = ChordProbe(n_chords=args.n_chords, gen_batch=args.batch_size,
-                                 chord_sampler=args.chord_sampler, steps=args.steps,
+    probe = CurtainProbe(n_curtains=args.n_curtains, gen_batch=args.batch_size,
+                                 curtain_sampler=args.curtain_sampler, steps=args.steps,
                                  channel=meta["channel"])
     t_start, n_solved = time.time(), 0
     for k in range(done, len(waves)):
@@ -346,7 +346,7 @@ def solve(args, model, cfg, src, slot, window, tiles, out_dir, meta):
         ctx = np.mean([c for *_, cs in results for c in cs])
         rate = (time.time() - t_start) / n_solved
         print(f"wave {k + 1}/{len(waves)}: {len(wave)} tiles in {time.time() - t0:.0f}s | "
-              f"mean ctx {ctx:.0f} cols/chord | ETA "
+              f"mean ctx {ctx:.0f} cols/curtain | ETA "
               f"{rate * sum(len(v) for v in waves[k + 1:]) / 60:.0f} min", flush=True)
 
 
@@ -402,14 +402,14 @@ def cloudsat_score(cfg, slot, split, src, window, nn_idx, cover, acc, hits, ch, 
         return None, []
     T = src.transform
     r0, _, c0, _ = window
-    rows, tracks = [], []
+    rows, cloudsat_tracks = [], []
     for i, s in zip(idx, ds.__getitems__(idx.tolist())):
         gt = ds.df.iloc[i]["stac:geotransform"]
         row0, col0 = round((gt[3] - T.f) / T.e), round((gt[0] - T.c) / T.a)
         ys, xs = real_track(torch.as_tensor(s["overpass_mask"]), s["raw_W"])
         y, x = row0 + ys - r0, col0 + xs - c0           # canvas coordinates
         target = s["target"][s["channel_names"].index(name)][:, :len(ys)]   # [L, n] normalized
-        tracks.append((y, x, target))
+        cloudsat_tracks.append((y, x, target))
         inside = (y >= 0) & (y < cover.shape[0]) & (x >= 0) & (x < cover.shape[1])
         inside[inside] = cover[y[inside], x[inside]]
         entry = {"sample_id": int(s["sample_id"]), "split": sp, "raw_W": int(s["raw_W"]),
@@ -429,7 +429,7 @@ def cloudsat_score(cfg, slot, split, src, window, nn_idx, cover, acc, hits, ch, 
         print(f"CloudSat: {len(rows)} FDL tiles ({rows[0]['split']}), {n} track columns inside the "
               f"tiles | MAE {mae:.3f} decades | {hit:.0%} painted directly")
     return {"tiles": rows, "n_cols": n, "mae_dec": mae if n else None,
-            "hit": hit if n else None}, tracks
+            "hit": hit if n else None}, cloudsat_tracks
 
 
 def _deg(v, hemi):
@@ -470,13 +470,13 @@ def scale_bar(ax, lon, lat):
     ax.add_artist(bar)
 
 
-def overpass(tracks, cover, nn_idx, acc, hits, ch):
+def overpass(cloudsat_tracks, cover, nn_idx, acc, hits, ch):
     """The slot's FDL tracks merged into one overpass, south to north -> (ys, xs, measured [L, n],
     generated [L, n] normalized, painted [n]), or None.
     """
     h, w = cover.shape
     cols, dup = {}, 0.0
-    for y, x, tgt in tracks:
+    for y, x, tgt in cloudsat_tracks:
         for k in range(len(y)):
             if 0 <= y[k] < h and 0 <= x[k] < w and cover[y[k], x[k]]:
                 key = (int(y[k]), int(x[k]))
@@ -508,7 +508,7 @@ def curtain_figure(path, ov, lat, name, title, model_name="full-disk FM"):
     mae = float(np.abs(m_disp - g_disp).mean())
     n_lv, n = meas.shape
     alt = level_altitudes_km(n_lv)                       # index 0 = top
-    partial = not painted.all()                          # a chord sweep, not a dense prediction
+    partial = not painted.all()                          # a curtain sweep, not a dense prediction
     fig, axes = plt.subplots(3, 1, figsize=(18, 9), sharex=True, constrained_layout=True,
                              gridspec_kw={"height_ratios": [1, 1, 0.8]})
     for ax, c, t in ((axes[0], m_disp, "CloudSat 2C-ICE, measured"),
@@ -527,7 +527,7 @@ def curtain_figure(path, ov, lat, name, title, model_name="full-disk FM"):
     ax = axes[2]
     if partial:
         ax.fill_between(np.arange(n), floor, top, where=painted, step="mid", color="0.9", lw=0,
-                        label="painted by a chord")
+                        label="painted by a curtain")
     for c, colour, lab in ((m_disp, "k", "CloudSat"), (g_disp, "C3", model_name)):
         ax.semilogy(np.clip(water_path(c[:, :, None], name)[:, 0], floor, None), colour, lw=1,
                     label=lab)
@@ -572,7 +572,7 @@ def finalize(args, cfg, src, slot, window, tiles, out_dir, meta):
     filled, top_f, base_f = fill(iwp), fill(top), fill(base)
     # base to top inclusive, so a one-level cloud is one level deep; gaps between layers count
     thick_f = top_f - base_f + LEVEL_M / 1000
-    np.save(out_dir / "iwp_chords.npy", iwp)
+    np.save(out_dir / "iwp_curtains.npy", iwp)
     np.save(out_dir / "iwp_filled.npy", filled)
     np.save(out_dir / "cth_filled.npy", top_f)
     np.save(out_dir / "cbh_filled.npy", base_f)
@@ -580,9 +580,9 @@ def finalize(args, cfg, src, slot, window, tiles, out_dir, meta):
     seam = seam_ratio(np.log10(1 + filled), tiles, window)
     print(f"seam ratio {seam:.3f} (1 = tile edges invisible) | painted {painted[cover].mean():.1%}"
           f" of the tiled pixels")
-    score, tracks = cloudsat_score(cfg, slot, args.split, src, window, nn_idx, cover, acc, hits,
+    score, cloudsat_tracks = cloudsat_score(cfg, slot, args.split, src, window, nn_idx, cover, acc, hits,
                                    ch, name)
-    ov = overpass(tracks, cover, nn_idx, acc, hits, ch) if tracks else None
+    ov = overpass(cloudsat_tracks, cover, nn_idx, acc, hits, ch) if cloudsat_tracks else None
     summary = {"seam_ratio": seam, "painted_frac": float(painted[cover].mean()),
                "cloudsat": score}
     if refine:
@@ -610,9 +610,9 @@ def finalize(args, cfg, src, slot, window, tiles, out_dir, meta):
     cmap.set_bad("0.85")                                 # grey = never painted / not tiled
     plt.imsave(out_dir / "iwp_filled.png", log_field(filled, IWP_V[0]), cmap=cmap,
                vmin=IWP_V[0], vmax=IWP_V[1])
-    # a dense prediction (every tiled pixel painted) has no chords-only view to show
-    chords = not painted[cover].all() and not getattr(args, "no_chords_panel", False)
-    panels = ([(iwp, "chords only")] if chords else []) + [(filled, "filled")]
+    # a dense prediction (every tiled pixel painted) has no curtains-only view to show
+    curtains_panel = not painted[cover].all() and not getattr(args, "no_curtains_panel", False)
+    panels = ([(iwp, "curtains only")] if curtains_panel else []) + [(filled, "filled")]
     # one strip of panels, a colorbar under each: scene | IWP | cloud top | cloud base | thickness
     n_top = 1 + len(panels)
     n_ax = n_top + 3
@@ -620,7 +620,7 @@ def finalize(args, cfg, src, slot, window, tiles, out_dir, meta):
                                  constrained_layout=True)
     axes, hax = list(all_axes[:n_top]), list(all_axes[n_top:])
     axes[0].imshow(rgb, interpolation="antialiased")
-    for y, x, _ in tracks:                               # the canvas part of each track only
+    for y, x, _ in cloudsat_tracks:                     # the canvas part of each track only
         on = (y >= 0) & (y < h) & (x >= 0) & (x < w)
         axes[0].plot(x[on], y[on], "r.", ms=0.5)
     scene = ("natural-colour RGB (R 1.6, G 0.8, B 0.6 um)" if scene.startswith("RGB")
@@ -663,7 +663,7 @@ def finalize(args, cfg, src, slot, window, tiles, out_dir, meta):
     # meta may carry a label; else describe the sweep
     run = meta.get("label") or (
         f"CloudWeaver: {len(tiles)} tiles, stride {args.stride}, "
-        f"{args.n_chords} chords/tile, "
+        f"{args.n_curtains} curtains/tile, "
         f"{'overlap as context' if meta['context'] else 'independent tiles'}")
     fig.suptitle(f"{run} | seam ratio {seam:.2f}")
     fig.savefig(out_dir / "overview.png", dpi=150)
@@ -717,7 +717,7 @@ def main():
     names = list(model.gen_channels)
     meta = {"slot": slot, "ckpt": str(ckpt),
             "stride": args.stride, "window": list(window), "max_satz": args.max_satz,
-            "whole_disk": args.whole_disk, "n_chords": args.n_chords, "chord_sampler": args.chord_sampler,
+            "whole_disk": args.whole_disk, "n_curtains": args.n_curtains, "curtain_sampler": args.curtain_sampler,
             "sampling": {"method": model.method, "steps": model.steps},
             "seed": args.seed, "context": not args.no_overlap_context,
             "tiles": [list(map(int, t)) for t in tiles], "gen_channels": names,

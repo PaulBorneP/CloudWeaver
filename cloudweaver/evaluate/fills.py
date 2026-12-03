@@ -1,4 +1,4 @@
-"""Filling a chord-sweep volume: the voxels no chord crossed, from the ones it did.
+"""Filling a curtain-sweep volume: the voxels no curtain crossed, from the ones it did.
 
 The holes are whole columns. `fill_scenes` fills a batch of scenes (normalized space) with
 `nn` (3D nearest neighbour: the method), `tv_iso` / `tv_moore` (TV-L1 with isotropic or graph

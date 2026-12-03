@@ -95,9 +95,9 @@ Ablation variants (paper's ablation table) are flags of `sweep3d`:
 |---|---|
 | Random + S + NN (the method) | defaults |
 | Variational / Bilinear completion | `--fills nn tv_moore bilinear`, then `cloudweaver stack --arm tv_moore:200` / `bilinear:200` |
-| Random + I | `--chord_sampler uniform --independent` |
-| Parallel + I | `--chord_sampler parallel --independent --n_chords 256` |
-| Criss-cross + S | `--chord_sampler crisscross --n_chords 512` |
+| Random + I | `--curtain_sampler uniform --independent` |
+| Parallel + I | `--curtain_sampler parallel --independent --n_curtains 256` |
+| Criss-cross + S | `--curtain_sampler crisscross --n_curtains 512` |
 
 ## Scores
 

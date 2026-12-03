@@ -2,7 +2,7 @@
 
 Two of these read the local FDL data (skipped without it): they are the evidence that a full-disk
 tile carries the time and angle channels the model trained on. The rest is geometry and the
-`state=` path of `ChordProbe.sweep_sequential_batched`, on the tiny CPU module of
+`state=` path of `CurtainProbe.sweep_sequential_batched`, on the tiny CPU module of
 `test_sequential_batched.py`.
 """
 from pathlib import Path
@@ -17,7 +17,7 @@ from scipy.ndimage import distance_transform_edt
 from cloudweaver.data.full_disk import (TILE, angle_bands, dataset_coverage, fdl_date, scan_end_time,
                                 tile_grid, tile_waves)
 from cloudweaver.evaluate.fm_full_disk import plan
-from cloudweaver.model.chord_probe import ChordProbe
+from cloudweaver.model.curtain_probe import CurtainProbe
 
 from test_sequential_batched import D, G, L, _module
 
@@ -142,18 +142,18 @@ def test_waves_refuse_a_stride_below_half_a_tile():
         tile_waves(tile_grid(np.ones((600, 600), bool), 100), 100)
 
 
-# ---- chords and the state= sweep -------------------------------------------------------------
-def test_emptiest_first_chord_aims_at_the_unpainted_part():
+# ---- curtains and the state= sweep -------------------------------------------------------------
+def test_emptiest_first_track_aims_at_the_unpainted_part():
     painted = np.zeros((64, 64), bool)
     painted[:, :40] = True                              # an overlap band on the left
-    probe = ChordProbe(n_chords=1, chord_sampler="emptiest", seed=3)
-    (ys, xs), = probe.random_chords(64, 64, painted)
+    probe = CurtainProbe(n_curtains=1, curtain_sampler="emptiest", seed=3)
+    (ys, xs), = probe.random_tracks(64, 64, painted)
     gap = distance_transform_edt(~painted)
     assert gap[ys, xs].max() == gap.max()               # through the middle of the empty part
     # and painted=None (or nothing painted) is the old draw, so existing seeds still reproduce
-    probe.n_chords = 5
-    a = probe.random_chords(64, 64)
-    b = probe.random_chords(64, 64, np.zeros((64, 64), bool))
+    probe.n_curtains = 5
+    a = probe.random_tracks(64, 64)
+    b = probe.random_tracks(64, 64, np.zeros((64, 64), bool))
     assert all(np.array_equal(p, q) for ca, cb in zip(a, b) for p, q in zip(ca, cb))
 
 
@@ -164,7 +164,7 @@ def _batch(B):
 def test_empty_state_is_the_stateless_sweep():
     torch.manual_seed(0)
     model, batch, seeds = _module(), _batch(2), [5, 6]
-    probe = ChordProbe(n_chords=5, gen_batch=2, channel="iwc")
+    probe = CurtainProbe(n_curtains=5, gen_batch=2, channel="iwc")
     c0, cols0, n0 = probe.sweep_sequential_batched(model, batch, seeds)
     state = {"acc": torch.zeros(2, G, G, 1, L), "hits": torch.zeros(2, G, G)}
     c1, cols1, n1 = probe.sweep_sequential_batched(model, batch, seeds, state=state)
@@ -177,7 +177,7 @@ def test_handed_over_features_are_the_backbones():
     """`cond_feat` replaces the backbone run: its own output changes nothing, others do."""
     torch.manual_seed(0)
     model, batch, seeds = _module(), _batch(2), [5, 6]
-    probe = ChordProbe(n_chords=5, gen_batch=2, channel="iwc")
+    probe = CurtainProbe(n_curtains=5, gen_batch=2, channel="iwc")
     c0, _, _ = probe.sweep_sequential_batched(model, batch, seeds)
     with torch.no_grad():
         feat = model.conditioner.features(model.cond_input(batch))
@@ -188,7 +188,7 @@ def test_handed_over_features_are_the_backbones():
 
 
 def test_prepainted_pixels_are_context_and_survive():
-    """A tile's overlap: handed to every chord crossing it, and back unchanged at the end."""
+    """A tile's overlap: handed to every curtain crossing it, and back unchanged at the end."""
     torch.manual_seed(0)
     model, batch = _module(), _batch(1)
     painted = torch.zeros(G, G, dtype=torch.bool)
@@ -196,12 +196,12 @@ def test_prepainted_pixels_are_context_and_survive():
     value = torch.rand(G, G, 1, L) * 2 - 1              # normalized space
     state = {"acc": torch.where(painted[..., None, None], value, 0.0)[None].clone(),
              "hits": painted.float()[None].clone()}
-    probe = ChordProbe(n_chords=6, gen_batch=1, channel="iwc")
+    probe = CurtainProbe(n_curtains=6, gen_batch=1, channel="iwc")
     _, cols, n_ctx = probe.sweep_sequential_batched(model, batch, [7], state=state)
 
     crossed = [int(painted[ys, xs].sum()) for ys, xs in cols[0]]
-    assert sum(crossed) > 0, "no chord crossed the overlap -- test is vacuous"
-    assert int(n_ctx[0, 0]) == crossed[0]               # first chord: only the overlap is painted
+    assert sum(crossed) > 0, "no curtain crossed the overlap -- test is vacuous"
+    assert int(n_ctx[0, 0]) == crossed[0]               # first curtain: only the overlap is painted
     assert all(int(n_ctx[s, 0]) >= c for s, c in enumerate(crossed))
     vol = state["acc"][0] / state["hits"][0].clamp(min=1)[..., None, None]
     torch.testing.assert_close(vol[painted], value[painted], rtol=0, atol=1e-5)

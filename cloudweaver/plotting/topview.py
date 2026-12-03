@@ -1,5 +1,5 @@
 """Top views of a volume [L, H, W] in display space (NaN where unobserved): the water path, cloud
-heights, and the running mean a chord sweep paints into.
+heights, and the running mean a curtain sweep paints into.
 
 Two IWP display scales: `IWP_LOG_RANGE` (log10 IWP) and `IWP_LOG1P_RANGE` (log10(1 + IWP)).
 """
@@ -10,7 +10,7 @@ from cloudweaver.plotting.style import (CLEAR_COLOR, CMAP, HEIGHT_CMAP, HEIGHT_R
                                 bounds, is_log, level_altitudes_km, to_display)
 
 __all__ = ["CLEAR_COLOR", "HEIGHT_CMAP", "HEIGHT_RANGE_KM", "IWP_CMAP", "IWP_LOG_RANGE",
-           "IWP_LOG1P_RANGE", "CLOUD_MARGIN_DEC", "DZ_M", "ChordAccumulator", "cloud_heights",
+           "IWP_LOG1P_RANGE", "CLOUD_MARGIN_DEC", "DZ_M", "CurtainAccumulator", "cloud_heights",
            "draw_iwp_map", "log_field", "water_path"]
 
 DZ_M = LEVEL_M
@@ -72,8 +72,8 @@ def cloud_heights(vol_disp, name):
     return tuple(np.where(anyc, h, np.nan).astype(np.float32) for h in (top, base))
 
 
-class ChordAccumulator:
-    """Running mean of chord curtains on a [L, H, W] volume: `add(ys, xs, curtain [L, n])` (float64)."""
+class CurtainAccumulator:
+    """Running mean of curtain curtains on a [L, H, W] volume: `add(ys, xs, curtain [L, n])` (float64)."""
 
     def __init__(self, L, H, W, device="cpu", dtype=torch.float64):
         self.acc = torch.zeros(L, H, W, device=device, dtype=dtype)
@@ -91,11 +91,11 @@ class ChordAccumulator:
 
     @property
     def observed(self):
-        """[H, W] bool: pixels at least one chord crossed."""
+        """[H, W] bool: pixels at least one curtain crossed."""
         return self.hits > 0
 
     def volume(self):
-        """The mean volume [L, H, W] as numpy float32, NaN where no chord passed."""
+        """The mean volume [L, H, W] as numpy float32, NaN where no curtain passed."""
         vol = torch.where(self.observed, self.acc / self.hits.clamp(min=1),
                           torch.full_like(self.acc, float("nan")))
         return vol.float().cpu().numpy()

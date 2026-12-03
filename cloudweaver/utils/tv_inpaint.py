@@ -2,7 +2,7 @@
 
     min_x  lambda_tv * TV_iso(x) + lambda_l1 * ||x||_1   s.t.  x[mask] == observed[mask]
 
-TV_iso(x) = sum sqrt(Dz^2 + Dy^2 + Dx^2) over forward differences. The holes a chord sweep
+TV_iso(x) = sum sqrt(Dz^2 + Dy^2 + Dx^2) over forward differences. The holes a curtain sweep
 leaves are whole columns, so the fill borrows vertical structure from the neighbours. It works
 in display space (log10 IWC) shifted so that 0 is clear sky, the value the l1 term pulls toward.
 The TV is isotropic in index space (a level, 240 m, weighs like a pixel, ~3 km).
