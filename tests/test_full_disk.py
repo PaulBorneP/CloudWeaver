@@ -14,6 +14,8 @@ import pytest
 import torch
 from scipy.ndimage import distance_transform_edt
 
+pytest.importorskip("pyproj", reason="the full-disk geometry needs `uv sync --extra fulldisk`")
+
 from cloudweaver.data.full_disk import (TILE, angle_bands, dataset_coverage, fdl_date, scan_end_time,
                                 tile_grid, tile_waves)
 from cloudweaver.evaluate.fm_full_disk import plan

@@ -200,18 +200,16 @@ def main():
           f"batch {batch_size} x {member_chunk} members/call, compile {use_compile}")
 
     cfg, module, ckpt_path = load_model(
-        args.ckpt, device, instance_overrides=OmegaConf.select(hw, "model.instance"))
+        args.ckpt, device, instance_overrides=OmegaConf.select(hw, "model.instance"),
+        method=args.sampling_method, steps=args.steps)
     if use_compile:
         # compile the backbone in place (state_dict keys unchanged); the last batch is padded
         module.denoiser.compile()
         module.conditioner.backbone.compile()
 
-    module.steps = args.steps
-    module.method = args.sampling_method
     module.last_pass_fp32 = args.last_pass_fp32
     grid = module.sampling_grid().tolist()
-    print(f"sampling   : method={module.method} steps={module.steps} "
-          f"grid={[round(t, 4) for t in grid]}")
+    print(f"time grid  : {[round(t, 4) for t in grid]}")
 
     loader, n_samples, indices = build_loader(
         cfg, args.split, batch_size, args.num_workers, args.max_samples,

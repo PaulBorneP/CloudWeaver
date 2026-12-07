@@ -4,7 +4,8 @@ finetune split into DATA/FDL/finetune/msg by default (or set FDL_DIR).
     python scripts/download_dataset.py [--out-dir DATA/FDL] [--workers 32] [--fraction 0.05 --seed 0]
 
 `--fraction` downloads a seeded fraction of each split and writes its own index,
-METADATA/collection_frac<f>_seed<s>.parquet: train on it with `paths.fdl_parquet=<that path>`.
+METADATA/collection_frac<f>_seed<s>.parquet: use it (training and every `cloudweaver` command)
+with `export FDL_PARQUET=METADATA/collection_frac<f>_seed<s>.parquet`.
 Re-running only fetches what is missing.
 """
 
@@ -114,7 +115,8 @@ def subset_collection(parquets: list[Path], fraction: float, seed: int) -> set[i
     out = coll.with_name(f"collection_frac{fraction:g}_seed{seed}.parquet")
     kept.to_parquet(out)
     counts = kept["split"].value_counts().to_dict()
-    print(f"Subset {fraction:g} (seed {seed}): {len(kept):,}/{len(df):,} samples {counts} -> {out}")
+    print(f"Subset {fraction:g} (seed {seed}): {len(kept):,}/{len(df):,} samples {counts} -> {out}\n"
+          f"Use it with: export FDL_PARQUET=METADATA/{out.name}")
     return set(kept["internal:current_id"].astype(int))
 
 

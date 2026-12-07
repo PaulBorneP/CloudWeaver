@@ -4,8 +4,9 @@ root_dir: ${oc.env:PROJECT_ROOT}
 # The FDL MSG folder (METADATA/collection.parquet + DATA/ or SHARDS/): where
 # scripts/download_dataset.py puts it, unless FDL_DIR says otherwise.
 fdl_dir: ${oc.env:FDL_DIR,${paths.root_dir}/DATA/FDL/finetune/msg}
-# Its index, relative to fdl_dir: a `download_dataset.py --fraction` download writes its own
-# (METADATA/collection_frac<f>_seed<s>.parquet), naming only the files it fetched.
-fdl_parquet: METADATA/collection.parquet
+# Its index, relative to fdl_dir, unless FDL_PARQUET says otherwise: a `download_dataset.py
+# --fraction` download writes its own (METADATA/collection_frac<f>_seed<s>.parquet), naming
+# only the files it fetched. Training and every `cloudweaver` command read it.
+fdl_parquet: ${oc.env:FDL_PARQUET,METADATA/collection.parquet}
 log_dir: ${paths.root_dir}/logs/
 output_dir: ${hydra:runtime.output_dir}

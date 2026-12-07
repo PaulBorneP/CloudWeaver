@@ -272,10 +272,9 @@ def run(args):
     from cloudweaver.train import apply_backends
     apply_backends(hw.get("backends") or {})
     cfg, model, ckpt = load_model(args.ckpt, device,
-                                  instance_overrides=OmegaConf.select(hw, "model.instance"))
+                                  instance_overrides=OmegaConf.select(hw, "model.instance"),
+                                  method=args.sampling_method, steps=args.steps)
     print(f"device {device} (rank {rank}) | hardware {hw_name}")
-    model.steps = args.steps
-    model.method = args.sampling_method
     if model.inpainting_prob <= 0:
         raise SystemExit("this checkpoint has no inpainting mask channel -- the sequential "
                          "sweep needs a model trained with inpainting_prob > 0")

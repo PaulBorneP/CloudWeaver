@@ -51,8 +51,8 @@ uv sync --extra render       # + the 6.2 µm renders (also needs an RTTOV 13.2 b
 
 ```bash
 python scripts/download_dataset.py           # FDL MSG split -> DATA/FDL/finetune/msg (no account)
-python scripts/download_dataset.py --fraction 0.05   # a 5 % per-split subset, then add
-                                                     # paths.fdl_parquet=METADATA/collection_frac0.05_seed0.parquet
+python scripts/download_dataset.py --fraction 0.05   # a 5 % per-split subset, then
+export FDL_PARQUET=METADATA/collection_frac0.05_seed0.parquet   # (its index) for every command
 python scripts/build_fdl_shards.py ...       # optional: ~360 tar shards instead of ~545k files
 ```
 

@@ -58,10 +58,12 @@ def load_cfg(overrides=()):
     return cfg
 
 
-def load_model(ckpt=None, device="cpu", instance_overrides=None, overrides=()):
+def load_model(ckpt=None, device="cpu", instance_overrides=None, overrides=(), method=None,
+               steps=None):
     """The model of `configs/model/cloudweaver.yaml` with a checkpoint's weights (default: the
     release one) -> (cfg, module in eval mode, checkpoint path). `instance_overrides` are merged
-    into `cfg.model.instance` (kernel choices only, e.g. `cudnn_sdp`).
+    into `cfg.model.instance` (kernel choices only, e.g. `cudnn_sdp`). `method` / `steps` set the
+    ODE solver (default: the config's).
     """
     ckpt = checkpoint_path(ckpt)
     cfg = load_cfg(overrides)
@@ -74,6 +76,10 @@ def load_model(ckpt=None, device="cpu", instance_overrides=None, overrides=()):
     if net_missing or unexpected:
         raise RuntimeError(f"{ckpt}: missing {net_missing[:5]}, unexpected {unexpected[:5]}")
     model.eval()
+    if method is not None:
+        model.method = method
+    if steps is not None:
+        model.steps = steps
     print(f"checkpoint : {ckpt} (epoch {state.get('epoch')}, step {state.get('global_step')})")
     print(f"sampling   : method={model.method} steps={model.steps} "
           f"channels={model.gen_channels}")
