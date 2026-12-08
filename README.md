@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark_dark.png">
-  <img src="assets/wordmark_light.png" alt="CloudWeaver" width="520">
+  <img src="assets/wordmark_light.png" alt="🧵 CloudWeaver" width="560">
 </picture>
 
 ### Generative 3D Cloud Reconstruction from a Single Satellite Image
@@ -21,11 +21,11 @@ Loïc Landrieu<sup>1</sup>
 <br>
 
 <!-- TODO: link the arXiv badge once the paper is out -->
-<img height="32" alt="arXiv: soon" src="https://img.shields.io/badge/arXiv-soon-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white">
-<a href="https://paulbornep.github.io/cloudweaver/"><img height="32" alt="Project page" src="https://img.shields.io/badge/Project-page-205EA6?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTcgMTguNWgxMC41YTQgNCAwIDAgMCAuMy04QTYgNiAwIDAgMCA2LjMgOS4zIDQuNiA0LjYgMCAwIDAgNyAxOC41eiIvPjwvc3ZnPg%3D%3D"></a>
-<a href="https://paulbornep.github.io/cloudweaver/viewer.html"><img height="32" alt="3D viewer" src="https://img.shields.io/badge/3D-viewer-0E8A7E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTEyIDIuNSAzLjUgN3YxMGw4LjUgNC41IDguNS00LjVWN3pNMy41IDcgMTIgMTEuNSAyMC41IDdNMTIgMTEuNXYxMCIvPjwvc3ZnPg%3D%3D"></a>
-<a href="https://huggingface.co/NewtNewt/CloudWeaver"><img height="32" alt="Model on Hugging Face" src="https://img.shields.io/badge/Model-Hugging%20Face-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black&labelColor=333"></a>
-<a href="https://source.coop/taco/3dclouds"><img height="32" alt="Data on source.coop" src="https://img.shields.io/badge/Data-source.coop-6E40C9?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPGVsbGlwc2UgY3g9IjEyIiBjeT0iNS41IiByeD0iOCIgcnk9IjMiLz48cGF0aCBkPSJNNCA1LjV2MTNjMCAxLjY2IDMuNTggMyA4IDNzOC0xLjM0IDgtM3YtMTNNNCAxMmMwIDEuNjYgMy41OCAzIDggM3M4LTEuMzQgOC0zIi8%2BPC9zdmc%2B"></a>
+<img height="24" alt="arXiv: soon" src="https://img.shields.io/badge/arXiv-soon-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white">
+<a href="https://paulbornep.github.io/cloudweaver/"><img height="24" alt="Project page" src="https://img.shields.io/badge/Project-page-205EA6?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTcgMTguNWgxMC41YTQgNCAwIDAgMCAuMy04QTYgNiAwIDAgMCA2LjMgOS4zIDQuNiA0LjYgMCAwIDAgNyAxOC41eiIvPjwvc3ZnPg%3D%3D"></a>
+<a href="https://paulbornep.github.io/cloudweaver/viewer.html"><img height="24" alt="3D viewer" src="https://img.shields.io/badge/3D-viewer-0E8A7E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTEyIDIuNSAzLjUgN3YxMGw4LjUgNC41IDguNS00LjVWN3pNMy41IDcgMTIgMTEuNSAyMC41IDdNMTIgMTEuNXYxMCIvPjwvc3ZnPg%3D%3D"></a>
+<a href="https://huggingface.co/NewtNewt/CloudWeaver"><img height="24" alt="Model on Hugging Face" src="https://img.shields.io/badge/Model-Hugging%20Face-E0A800?style=for-the-badge&logo=huggingface"></a>
+<a href="https://source.coop/taco/3dclouds"><img height="24" alt="Data on source.coop" src="https://img.shields.io/badge/Data-source.coop-6E40C9?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPGVsbGlwc2UgY3g9IjEyIiBjeT0iNS41IiByeD0iOCIgcnk9IjMiLz48cGF0aCBkPSJNNCA1LjV2MTNjMCAxLjY2IDMuNTggMyA4IDNzOC0xLjM0IDgtM3YtMTNNNCAxMmMwIDEuNjYgMy41OCAzIDggM3M4LTEuMzQgOC0zIi8%2BPC9zdmc%2B"></a>
 
 </div>
 
@@ -33,18 +33,19 @@ Loïc Landrieu<sup>1</sup>
 
 <p align="center"><img src="assets/overview.gif" alt="Many 3D clouds look the same from above: a deterministic model (FDL) averages them into one blurry cloud, while CloudWeaver samples sharp, plausible ones from noise, as accurate as the average but far more realistic." width="100%"></p>
 
-> **TL;DR** &nbsp; One satellite image is compatible with many 3D clouds. Instead of regressing a
-> blurry average, CloudWeaver **samples** sharp, plausible ones: as accurate, and 5–8× closer
-> to real clouds in KID.
-
 ## Highlights
 
-- **Generative, not regressive.** A conditional flow-matching model of the vertical cloud
-  structure, given the top-view image (Meteosat SEVIRI).
-- **Learns from 1-pixel radar curtains.** Radar and lidar only see a vertical curtain under the
-  satellite track; CloudWeaver learns these curtains for *any* line through the image.
-- **Weaves full volumes.** At inference, curtains are drawn one after another, each inpainted from
-  the ones already drawn, then the gaps are filled. The same process tiles a whole SEVIRI disk.
+- **3D cloud fields from a single satellite image.** One top-view image is compatible with many
+  3D clouds; deterministic models average them into overly smooth, unrealistic fields.
+  CloudWeaver is a generative model that *samples* diverse, plausible ones (ice water content on
+  a 3D grid).
+- **Trained without any 3D ground truth.** Radar and lidar only observe 1-pixel-wide vertical
+  curtains. CloudWeaver learns a conditional flow-matching model of curtains at arbitrary
+  positions and orientations, supervised by these observed curtains. At inference it assembles a
+  volume from intersecting curtains, kept consistent where they cross, and interpolates the gaps.
+- **A shared evaluation protocol.** Two datasets (IceCloudNet, FDL) and three competing methods,
+  scored on accuracy, realism and calibration: much more realistic fields, with competitive
+  pointwise accuracy and strong probabilistic scores.
 
 ## Quick start
 
@@ -77,24 +78,29 @@ another checkpoint.
 
 ```mermaid
 flowchart LR
-    I[/"SEVIRI image"/] --> O["<b>oracle</b><br/>curtain on the real track"]
-    I --> S["<b>sweep3d</b><br/>200 curtains + fill"]
-    S --> K["<b>stack</b><br/>seeds 0–9"]
-    O --> SC(["<b>score</b><br/>tables"])
-    K --> SC
-    S --> V["<b>volumes</b>"] --> R["<b>render</b><br/>6.2 µm RTTOV"] --> P(["<b>pkid</b>"])
+    I["<b>Input</b><br/>FDL test scenes:<br/>SEVIRI image + CloudSat curtain"]
+    O["<b>cloudweaver oracle</b><br/>generate the curtain<br/>on the real track<br/><i>eval/oracle.pt</i>"]
+    S["<b>cloudweaver sweep3d</b><br/>weave a 3D volume<br/>(200 curtains + NN fill),<br/>read it on the real track<br/><i>seedN/fm_3d.pt</i>"]
+    K["<b>cloudweaver stack</b><br/>10 seeds = 10 members<br/><i>eval/3d.pt</i>"]
+    C["<b>cloudweaver score</b><br/>RMSE, CRPS, KID, IoU,<br/>geometry + bootstrap SEs<br/><i>cells.csv, pairs.csv</i>"]
+    V["<b>cloudweaver volumes</b><br/>filled 3D IWC<br/><i>row.npz</i>"]
+    R["<b>cloudweaver render</b><br/>6.2 µm RTTOV images"]
+    P["<b>cloudweaver pkid</b><br/>KID vs the observed<br/>6.2 µm band"]
+    I --> O --> C
+    I --> S --> K --> C
+    S --> V --> R --> P
 ```
 
-| Step | What | Command |
+| Step | Command | Output |
 |---|---|---|
-| **(O)** | the curtain generated on the real overpass, 16 members | `cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt` |
-| **(3D)** | 200 sequential curtains + NN fill, read back on the overpass (one seed) | `cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0` |
-| **(3D) ensemble** | seeds 0–9 stacked into a 10-member cache | `cloudweaver stack --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt` |
-| **Scores** | RMSE, CRPS, MAE, KID, IoU, geometry, with bootstrap SEs over test days | `cloudweaver score scene eval/oracle.pt --name O --members 10`<br>`cloudweaver score scene eval/3d.pt --name 3D`<br>`cloudweaver score table O 3D` |
-| **Full disk** | a whole SEVIRI disk, tile by tile, each inpainted from its solved neighbours | `python scripts/fdl_full_disk.py` then `cloudweaver full-disk --whole-disk` |
+| **(O)** oracle: 16 curtains generated on each scene's real overpass | `cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt` | `eval/oracle.pt` |
+| **(3D)** sweep: a full volume per scene, read back on the overpass (one seed; run seeds 0–9) | `cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0` | `eval/sweep3d/seed0/fm_3d.pt` |
+| **(3D) ensemble**: the 10 seeds as one 10-member cache | `cloudweaver stack --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt` | `eval/3d.pt` |
+| **Scores**: per-scene sums, then the paper's tables | `cloudweaver score scene eval/oracle.pt --name O --members 10`<br>`cloudweaver score scene eval/3d.pt --name 3D`<br>`cloudweaver score table O 3D` | `cells.csv`, `pairs.csv`, `rank.csv` |
+| **Full disk**: a whole SEVIRI disk, tile by tile, each inpainted from its solved neighbours | `python scripts/fdl_full_disk.py`, then `cloudweaver full-disk --whole-disk` | maps and figures |
 
-`score table` writes `cells.csv` (values and SEs), `pairs.csv` (paired model differences) and
-`rank.csv` (Fig. 4), in mg m⁻³ and km. Every command runs on one GPU or shards over
+`cells.csv` holds each model's values and SEs, `pairs.csv` the paired model differences, and
+`rank.csv` the rank histogram (Fig. 4); units are mg m⁻³ and km. Every command runs on one GPU or shards over
 `srun --ntasks=N ... --world_size N`, then `--merge` on the same output.
 
 <details>
