@@ -31,6 +31,8 @@ Recovering the 3D structure of a cloud from a satellite image alone is an ambigu
 different clouds look the same from above. Instead of regressing one blurry average,
 **CloudWeaver samples from the distribution of plausible 3D cloud structures.**
 
+<p align="center"><img src="assets/overview.gif" alt="Many 3D clouds look the same from above: a deterministic model (FDL) averages them into one blurry cloud, while CloudWeaver samples sharp, plausible ones from noise, as accurate as the average but far more realistic." width="100%"></p>
+
 Radar and lidar only observe clouds along a one-pixel-wide vertical curtain under the satellite
 track. CloudWeaver learns a conditional flow-matching model of these curtains given the
 top-view image, for any line through it. At inference it weaves a full volume from many
