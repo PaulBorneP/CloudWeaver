@@ -1,8 +1,11 @@
 <div align="center">
 
-<h1>🧵 CloudWeaver</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark_dark.png">
+  <img src="assets/wordmark_light.png" alt="CloudWeaver" width="520">
+</picture>
 
-<h3>Generative 3D Cloud Reconstruction from a Single Satellite Image</h3>
+### Generative 3D Cloud Reconstruction from a Single Satellite Image
 
 [Paul Borne-Pons](https://paulbornep.github.io/)<sup>1</sup> &nbsp;·&nbsp;
 Kara D. Lamb<sup>2</sup> &nbsp;·&nbsp;
@@ -10,88 +13,92 @@ Mikolaj Czerkawski<sup>3</sup> &nbsp;·&nbsp;
 Odran Sourdeval<sup>4</sup> &nbsp;·&nbsp;
 Loïc Landrieu<sup>1</sup>
 
-<sup>1</sup> LIGM, CNRS, Univ Gustave Eiffel, ENPC, IP Paris &nbsp;
+<sub><sup>1</sup> LIGM, CNRS, Univ Gustave Eiffel, ENPC, IP Paris &nbsp;
 <sup>2</sup> Columbia University &nbsp;
 <sup>3</sup> Asterisk Labs &nbsp;
-<sup>4</sup> LOA, UMR 8518, CNRS, Univ. Lille
+<sup>4</sup> LOA, UMR 8518, CNRS, Univ. Lille</sub>
+
+<br>
 
 <!-- TODO: link the arXiv badge once the paper is out -->
-![arXiv](https://img.shields.io/badge/arXiv-soon-b31b1b?style=flat-square)
-[![Project page](https://img.shields.io/badge/Project-page-205ea6?style=flat-square)](https://paulbornep.github.io/cloudweaver/)
-[![3D viewer](https://img.shields.io/badge/3D-viewer-205ea6?style=flat-square)](https://paulbornep.github.io/cloudweaver/viewer.html)
-[![Data](https://img.shields.io/badge/Data-source.coop-205ea6?style=flat-square)](https://source.coop/taco/3dclouds)
-[![Model](https://img.shields.io/badge/🤗%20Model-NewtNewt%2FCloudWeaver-205ea6?style=flat-square)](https://huggingface.co/NewtNewt/CloudWeaver)
-[![License: MIT](https://img.shields.io/badge/License-MIT-555?style=flat-square)](LICENSE)
+<img height="32" alt="arXiv: soon" src="https://img.shields.io/badge/arXiv-soon-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white">
+<a href="https://paulbornep.github.io/cloudweaver/"><img height="32" alt="Project page" src="https://img.shields.io/badge/Project-page-205EA6?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTcgMTguNWgxMC41YTQgNCAwIDAgMCAuMy04QTYgNiAwIDAgMCA2LjMgOS4zIDQuNiA0LjYgMCAwIDAgNyAxOC41eiIvPjwvc3ZnPg%3D%3D"></a>
+<a href="https://paulbornep.github.io/cloudweaver/viewer.html"><img height="32" alt="3D viewer" src="https://img.shields.io/badge/3D-viewer-0E8A7E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTEyIDIuNSAzLjUgN3YxMGw4LjUgNC41IDguNS00LjVWN3pNMy41IDcgMTIgMTEuNSAyMC41IDdNMTIgMTEuNXYxMCIvPjwvc3ZnPg%3D%3D"></a>
+<a href="https://huggingface.co/NewtNewt/CloudWeaver"><img height="32" alt="Model on Hugging Face" src="https://img.shields.io/badge/Model-Hugging%20Face-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black&labelColor=333"></a>
+<a href="https://source.coop/taco/3dclouds"><img height="32" alt="Data on source.coop" src="https://img.shields.io/badge/Data-source.coop-6E40C9?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPGVsbGlwc2UgY3g9IjEyIiBjeT0iNS41IiByeD0iOCIgcnk9IjMiLz48cGF0aCBkPSJNNCA1LjV2MTNjMCAxLjY2IDMuNTggMyA4IDNzOC0xLjM0IDgtM3YtMTNNNCAxMmMwIDEuNjYgMy41OCAzIDggM3M4LTEuMzQgOC0zIi8%2BPC9zdmc%2B"></a>
 
 </div>
 
-<p align="center"><img src="assets/teaser.webp" alt="From one top-view image, CloudWeaver generates vertical curtains one after the other, each conditioned on the ones already drawn, and fills the volume between them." width="100%"></p>
-
-Recovering the 3D structure of a cloud from a satellite image alone is an ambiguous task: many
-different clouds look the same from above. Instead of regressing one blurry average,
-**CloudWeaver samples from the distribution of plausible 3D cloud structures.**
+<br>
 
 <p align="center"><img src="assets/overview.gif" alt="Many 3D clouds look the same from above: a deterministic model (FDL) averages them into one blurry cloud, while CloudWeaver samples sharp, plausible ones from noise, as accurate as the average but far more realistic." width="100%"></p>
 
-Radar and lidar only observe clouds along a one-pixel-wide vertical curtain under the satellite
-track. CloudWeaver learns a conditional flow-matching model of these curtains given the
-top-view image, for any line through it. At inference it weaves a full volume from many
-intersecting curtains, each consistent with the ones already drawn, and fills the remaining gaps.
+> **TL;DR** &nbsp; One satellite image is compatible with many 3D clouds. Instead of regressing a
+> blurry average, CloudWeaver **samples** sharp, plausible ones: as accurate, and 5–8× closer
+> to real clouds in KID.
 
-This repository has the released model (Meteosat SEVIRI, trained on the FDL 3D-clouds dataset),
-its training, the inference and scoring behind the paper's numbers, and the 6.2 µm RTTOV renders.
+## Highlights
 
-## Install
+- **Generative, not regressive.** A conditional flow-matching model of the vertical cloud
+  structure, given the top-view image (Meteosat SEVIRI).
+- **Learns from 1-pixel radar curtains.** Radar and lidar only see a vertical curtain under the
+  satellite track; CloudWeaver learns these curtains for *any* line through the image.
+- **Weaves full volumes.** At inference, curtains are drawn one after another, each inpainted from
+  the ones already drawn, then the gaps are filled. The same process tiles a whole SEVIRI disk.
+
+## Quick start
 
 ```bash
-uv sync                      # Python 3.11+, CUDA torch
+uv sync                                             # Python 3.11+, CUDA torch
+python scripts/download_dataset.py --fraction 0.05  # a 5 % subset of the FDL MSG data, no account
+export FDL_PARQUET=METADATA/collection_frac0.05_seed0.parquet
+cloudweaver oracle --max_samples 16 --n_ensemble 4 --out eval/demo.pt   # 4 curtains per scene
+```
+
+The released weights (EMA, 249 MB) come from the Hugging Face hub on first use, into
+`checkpoints/cloudweaver_fdl.pt`. Every command takes `--help`.
+
+<details>
+<summary><b>More install options</b></summary>
+
+```bash
 uv sync --extra fulldisk     # + a SEVIRI full disk from EUMETSAT's Data Store (eumdac, satpy)
-uv sync --extra render       # + the 6.2 µm renders (also needs an RTTOV 13.2 build, see below)
+uv sync --extra render       # + the 6.2 µm renders (also needs an RTTOV 13.2 build, below)
+python scripts/download_dataset.py         # the full FDL MSG split -> DATA/FDL/finetune/msg
+python scripts/build_fdl_shards.py ...     # optional: ~360 tar shards instead of ~545k files
 ```
 
-## Data and checkpoint
+`FDL_DIR` puts the data elsewhere; `FDLDataset` reads loose files and shards alike. `--ckpt` takes
+another checkpoint.
 
-```bash
-python scripts/download_dataset.py           # FDL MSG split -> DATA/FDL/finetune/msg (no account)
-python scripts/download_dataset.py --fraction 0.05   # a 5 % per-split subset, then
-export FDL_PARQUET=METADATA/collection_frac0.05_seed0.parquet   # (its index) for every command
-python scripts/build_fdl_shards.py ...       # optional: ~360 tar shards instead of ~545k files
+</details>
+
+## Reproduce the paper
+
+```mermaid
+flowchart LR
+    I[/"SEVIRI image"/] --> O["<b>oracle</b><br/>curtain on the real track"]
+    I --> S["<b>sweep3d</b><br/>200 curtains + fill"]
+    S --> K["<b>stack</b><br/>seeds 0–9"]
+    O --> SC(["<b>score</b><br/>tables"])
+    K --> SC
+    S --> V["<b>volumes</b>"] --> R["<b>render</b><br/>6.2 µm RTTOV"] --> P(["<b>pkid</b>"])
 ```
 
-Set `FDL_DIR` to put the data elsewhere. Everything reads it through `FDLDataset`, which
-handles the loose files and the shards alike.
-
-The released weights (EMA, 249 MB) are downloaded from the Hugging Face hub into
-`checkpoints/cloudweaver_fdl.pt` the first time a command needs them; `--ckpt` takes another file.
-
-## Train
-
-```bash
-python cloudweaver/train.py                              # the released model's run (2 GPUs x 16)
-python cloudweaver/train.py experiment=overfit           # one batch, sanity check
-python scripts/fm_smoke_test.py                          # one real batch + backward, CPU is fine
-```
-
-`configs/train.yaml` is the released model's run: MuonAdamW at lr 1e-4 (weight decay 0.1),
-warmup followed by ReduceLROnPlateau, and EMA 0.9999. The released checkpoint is epoch 39.
-
-## Inference
-
-`cloudweaver <command>` (installed with the package; `python -m cloudweaver.eval` is the same) runs
-every step below; `cloudweaver <command> --help` lists its flags. All of them run on one GPU and also shard across `srun --ntasks=N ... --world_size N`.
-Use `--merge` on the same output to combine the shards. Each scene's noise is seeded by
-`(seed, sample_id[, member])`, so a scene's draw doesn't depend on batching, rank count or
-subset. With `--hardware deterministic`, a rerun on the same GPU is bitwise identical.
-
-| | What | Command |
+| Step | What | Command |
 |---|---|---|
-| (O) | oracle: the curtain generated on the real overpass, 16 members | `cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt` |
-| (3D) | 200 sequential random curtains + NN fill, read back on the overpass; one seed | `cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0` |
-| (3D) ensemble | seeds 0-9 stacked into a 10-member cache | `cloudweaver stack --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt` |
-| member oracle | `cloudweaver sweep3d --members M`: M members per scene in one sweep, each with its own curtains and noise. The oracle arm is stored with them | `... --members 10 --out_dir eval/sweep3d/m10` |
-| full disk | a whole SEVIRI disk, 256 px tiles every 192 px, each tile inpainted from its overlap with tiles already solved (paper figure: 2018-11-30 12:42 UTC) | `python scripts/fdl_full_disk.py` then `cloudweaver full-disk --whole-disk` |
+| **(O)** | the curtain generated on the real overpass, 16 members | `cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt` |
+| **(3D)** | 200 sequential curtains + NN fill, read back on the overpass (one seed) | `cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0` |
+| **(3D) ensemble** | seeds 0–9 stacked into a 10-member cache | `cloudweaver stack --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt` |
+| **Scores** | RMSE, CRPS, MAE, KID, IoU, geometry, with bootstrap SEs over test days | `cloudweaver score scene eval/oracle.pt --name O --members 10`<br>`cloudweaver score scene eval/3d.pt --name 3D`<br>`cloudweaver score table O 3D` |
+| **Full disk** | a whole SEVIRI disk, tile by tile, each inpainted from its solved neighbours | `python scripts/fdl_full_disk.py` then `cloudweaver full-disk --whole-disk` |
 
-Ablation variants (paper's ablation table) are flags of `sweep3d`:
+`score table` writes `cells.csv` (values and SEs), `pairs.csv` (paired model differences) and
+`rank.csv` (Fig. 4), in mg m⁻³ and km. Every command runs on one GPU or shards over
+`srun --ntasks=N ... --world_size N`, then `--merge` on the same output.
+
+<details>
+<summary><b>Ablations</b> (flags of <code>sweep3d</code>)</summary>
 
 | Row | Flags |
 |---|---|
@@ -100,37 +107,35 @@ Ablation variants (paper's ablation table) are flags of `sweep3d`:
 | Random + I | `--curtain_sampler uniform --independent` |
 | Parallel + I | `--curtain_sampler parallel --independent --n_curtains 256` |
 | Criss-cross + S | `--curtain_sampler crisscross --n_curtains 512` |
+| Member oracle | `--members 10 --out_dir eval/sweep3d/m10`: 10 members per scene in one sweep, the oracle arm stored with them |
 
-## Scores
+</details>
 
-`cloudweaver score` computes every number in the paper's tables.
+<details>
+<summary><b>Seeding and determinism</b></summary>
 
-```bash
-# per scene sums, Inception features of each curtain, column geometry, rank of the truth
-cloudweaver score scene eval/oracle.pt --name O --members 10
-cloudweaver score scene eval/3d.pt     --name 3D
-# the table: RMSE, CRPS (fair), MAE (mean / median), KID x 1000, IoU, thickness / top / base errors;
-# +- = 2000 bootstrap draws over test days (and over scenes), paired across models
-cloudweaver score table O 3D
-```
+Each scene's noise is seeded by `(seed, sample_id[, member])`, so a scene's draw doesn't depend
+on batching, rank count or subset. With `--hardware deterministic`, a rerun on the same GPU is
+bitwise identical.
 
-The outputs are `cells.csv` (each model's values and SEs), `pairs.csv` (the differences between
-models) and `rank.csv` (Fig. 4). Errors are in physical units: mg m⁻³ for RMSE / MAE / CRPS, km
-for the geometry. A cloud is any voxel above 0.002 in stored [0, 1] space.
+</details>
 
-## 6.2 µm renders (ablation "Render" column)
+## 6.2 µm renders
 
-The 3D volumes are rendered in RTTOV 13.2 at SEVIRI's 6.2 µm water-vapour channel, with ERA5
-for the clear-sky atmosphere and Baran-2018 ice optics, along SEVIRI's slant line of sight.
-The renders are then compared to the observed image with p-KID, a KID on 32 px tiles.
+The 3D volumes are rendered with RTTOV 13.2 in SEVIRI's 6.2 µm water-vapour channel (ERA5
+clear-sky atmosphere, Baran-2018 ice optics, along SEVIRI's slant line of sight) and compared to
+the observed image with p-KID, a KID on 32 px tiles: the ablation's "Render" column.
 
 ```bash
-cloudweaver volumes --cache_dir <sweep> --out eval/volumes     # IWC volumes
+cloudweaver volumes --cache_dir <sweep> --out eval/volumes                   # IWC volumes
 cloudweaver render --stage era5   --vol-dir eval/volumes                     # needs internet
 cloudweaver render --stage render --vol-dir eval/volumes --out eval/renders  # CPU
-cloudweaver pkid features --renders eval/renders --feat eval/pkid           # 1 GPU
+cloudweaver pkid features --renders eval/renders --feat eval/pkid            # 1 GPU
 cloudweaver pkid table --feat eval/pkid
 ```
+
+<details>
+<summary><b>Building RTTOV 13.2</b></summary>
 
 ERA5 is read from Google's public ARCO-ERA5 zarr over https; no account is needed. RTTOV
 (<https://nwp-saf.eumetsat.int>) is free but needs a registration. Build v13.2 with its Python
@@ -152,11 +157,19 @@ Coefficients: `rtcoef_rttov13/rttov13pred54L/rtcoef_msg_{1..4}_seviri_o3.dat`, a
 `sccldcoef_msg_{1..4}_seviri.dat` from `cldaer_visir/sccldcoef_visir.tar.bz2` (not the
 `_ironly` ones) into `rtcoef_rttov13/cldaer_visir/`.
 
-## Tests
+</details>
+
+## Train
 
 ```bash
-python -m pytest tests/ -q
+python cloudweaver/train.py                       # the released run (2 GPUs x 16)
+python cloudweaver/train.py experiment=overfit    # one batch, a sanity check
+python scripts/fm_smoke_test.py                   # one real batch + backward, CPU is fine
+python -m pytest tests/ -q                        # the test suite
 ```
+
+`configs/train.yaml` is the released run: MuonAdamW at lr 1e-4 (weight decay 0.1), warmup then
+ReduceLROnPlateau, EMA 0.9999. The released checkpoint is epoch 39.
 
 ## Citation
 
@@ -182,6 +195,4 @@ Sourdeval from the Agence Nationale de la Recherche (ANR) through the GLACIATE p
 GENCI allocations AD011015196, AD011015196R1, AD011015196R2, AD011017497, A0180116178 and
 A0200116178, and we thank Asterisk Labs for additional compute.
 
-## License
-
-MIT, see [LICENSE](LICENSE).
+MIT License, see [LICENSE](LICENSE).
