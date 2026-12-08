@@ -14,7 +14,7 @@ Output (`--out_dir`): `track/<row>.pt` per scene (resumable, sharded `rank::worl
 `fm_3d.pt`: the stored-space cache `score` reads, oracle as `y_hat_profile_data_list`, the fills
 as `fill_profile_data_list[fill][n]`, `track_hit[n]`.
 
-The defaults are the paper's (3D) sweep (one seed of the ten `stack` combines):
+The defaults are the paper's (3D) sweep (one seed of the ten `ensemble` combines):
     cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0
     ... --fills nn tv_moore bilinear                                 # Variational / Bilinear
     ... --curtain_sampler uniform --independent                        # Random + I

@@ -35,10 +35,10 @@ Loïc Landrieu<sup>1</sup>
 
 ## Highlights
 
-- **3D cloud fields from a single satellite image.** One top-view image is compatible with many
-  3D clouds; deterministic models average them into overly smooth, unrealistic fields.
-  CloudWeaver is a generative model that *samples* diverse, plausible ones (ice water content on
-  a 3D grid).
+- **Samples 3D ice clouds from one Meteosat image.** From a single 256 × 256 px SEVIRI image
+  (15 bands), CloudWeaver draws the 3D ice water content above it, on 80 levels from 0 to 19 km.
+  Each noise draw is a different sharp cloud consistent with the image, where a deterministic
+  model returns one smooth average: as accurate, and 5–8× closer to real clouds in KID.
 - **Trained without any 3D ground truth.** Radar and lidar only observe 1-pixel-wide vertical
   curtains. CloudWeaver learns a conditional flow-matching model of curtains at arbitrary
   positions and orientations, supervised by these observed curtains. At inference it assembles a
@@ -81,7 +81,7 @@ flowchart LR
     I["<b>Input</b><br/>FDL test scenes:<br/>SEVIRI image + CloudSat curtain"]
     O["<b>cloudweaver oracle</b><br/>generate the curtain<br/>on the real track<br/><i>eval/oracle.pt</i>"]
     S["<b>cloudweaver sweep3d</b><br/>weave a 3D volume<br/>(200 curtains + NN fill),<br/>read it on the real track<br/><i>seedN/fm_3d.pt</i>"]
-    K["<b>cloudweaver stack</b><br/>10 seeds = 10 members<br/><i>eval/3d.pt</i>"]
+    K["<b>cloudweaver ensemble</b><br/>10 seeds = 10 members<br/><i>eval/3d.pt</i>"]
     C["<b>cloudweaver score</b><br/>RMSE, CRPS, KID, IoU,<br/>geometry + bootstrap SEs<br/><i>cells.csv, pairs.csv</i>"]
     V["<b>cloudweaver volumes</b><br/>filled 3D IWC<br/><i>row.npz</i>"]
     R["<b>cloudweaver render</b><br/>6.2 µm RTTOV images"]
@@ -95,7 +95,7 @@ flowchart LR
 |---|---|---|
 | **(O)** oracle: 16 curtains generated on each scene's real overpass | `cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt` | `eval/oracle.pt` |
 | **(3D)** sweep: a full volume per scene, read back on the overpass (one seed; run seeds 0–9) | `cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0` | `eval/sweep3d/seed0/fm_3d.pt` |
-| **(3D) ensemble**: the 10 seeds as one 10-member cache | `cloudweaver stack --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt` | `eval/3d.pt` |
+| **(3D) ensemble**: the 10 seeds as one 10-member cache | `cloudweaver ensemble --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt` | `eval/3d.pt` |
 | **Scores**: per-scene sums, then the paper's tables | `cloudweaver score scene eval/oracle.pt --name O --members 10`<br>`cloudweaver score scene eval/3d.pt --name 3D`<br>`cloudweaver score table O 3D` | `cells.csv`, `pairs.csv`, `rank.csv` |
 | **Full disk**: a whole SEVIRI disk, tile by tile, each inpainted from its solved neighbours | `python scripts/fdl_full_disk.py`, then `cloudweaver full-disk --whole-disk` | maps and figures |
 
@@ -109,7 +109,7 @@ flowchart LR
 | Row | Flags |
 |---|---|
 | Random + S + NN (the method) | defaults |
-| Variational / Bilinear completion | `--fills nn tv_moore bilinear`, then `cloudweaver stack --arm tv_moore:200` / `bilinear:200` |
+| Variational / Bilinear completion | `--fills nn tv_moore bilinear`, then `cloudweaver ensemble --arm tv_moore:200` / `bilinear:200` |
 | Random + I | `--curtain_sampler uniform --independent` |
 | Parallel + I | `--curtain_sampler parallel --independent --n_curtains 256` |
 | Criss-cross + S | `--curtain_sampler crisscross --n_curtains 512` |

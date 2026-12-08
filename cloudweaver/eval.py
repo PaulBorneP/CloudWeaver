@@ -2,7 +2,7 @@
 
     oracle     (O): curtains generated on the real overpass        evaluate/evaluate_fdl_fm.py
     sweep3d    (3D): sequential curtains + fill, read on the track  evaluate/evaluate_fm_3d.py
-    stack      seed caches -> one ensemble cache                    evaluate/stack_seeds.py
+    ensemble   single-seed sweeps -> one multi-member cache         evaluate/ensemble_seeds.py
     score      per-scene scores, then the tables                    evaluate/score.py
     full-disk  a whole SEVIRI disk, tiled                           evaluate/fm_full_disk.py
     volumes    filled 3D IWC volumes of a sweep                     evaluate/fm_3d_fill_volumes.py
@@ -15,7 +15,8 @@ import sys
 COMMANDS = {
     "oracle": "cloudweaver.evaluate.evaluate_fdl_fm",
     "sweep3d": "cloudweaver.evaluate.evaluate_fm_3d",
-    "stack": "cloudweaver.evaluate.stack_seeds",
+    "ensemble": "cloudweaver.evaluate.ensemble_seeds",
+    "stack": "cloudweaver.evaluate.ensemble_seeds",      # the old name, kept working
     "score": "cloudweaver.evaluate.score",
     "full-disk": "cloudweaver.evaluate.fm_full_disk",
     "volumes": "cloudweaver.evaluate.fm_3d_fill_volumes",

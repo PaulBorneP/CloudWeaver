@@ -1,7 +1,7 @@
-"""Stack the `--arm` fill of single-member `sweep3d` caches (one per --seed) into one M-member cache
-(the paper's (3D): seeds 0-9, nn:200).
+"""Combine single-member `sweep3d` caches (one per --seed) into one M-member ensemble cache: the
+`--arm` fill of seed m becomes member m (the paper's (3D): seeds 0-9, nn:200).
 
-    cloudweaver stack --arm nn:200 --out <3d.pt> <seed0/fm_3d.pt> <seed1/fm_3d.pt> ...
+    cloudweaver ensemble --arm nn:200 --out <3d.pt> <seed0/fm_3d.pt> <seed1/fm_3d.pt> ...
 """
 import argparse
 

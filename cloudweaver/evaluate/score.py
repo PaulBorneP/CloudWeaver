@@ -1,10 +1,10 @@
 """The paper's scores of eval caches: the main, geometry and ablation tables, with bootstrap SEs.
 
     cloudweaver score scene <cache.pt> --name O --members 10      # per-scene sums + features (1 GPU)
-    cloudweaver score scene <3D cache.pt> --name 3D               # a `stack`ed cache
+    cloudweaver score scene <3D cache.pt> --name 3D               # an `ensemble` cache
     cloudweaver score table O 3D [--kid_from 3D=3D_kid]           # -> cells.csv, pairs.csv, rank.csv
 
-A cache holds per scene the members [N, A, 1, Z] (`oracle`, `stack`; a sweep's arm with `--arm
+A cache holds per scene the members [N, A, 1, Z] (`oracle`, `ensemble`; a sweep's arm with `--arm
 fill:n`) and the target in the stored [0, 1] space (log10 IWC over 1e-5..10 g m-3).
 
 `scene` writes per scene, over every cell (clear sky included):
