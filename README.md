@@ -76,32 +76,35 @@ another checkpoint.
 
 ## Reproduce the paper
 
-```mermaid
-flowchart LR
-    I["<b>Input</b><br/>FDL test scenes:<br/>SEVIRI image + CloudSat curtain"]
-    O["<b>cloudweaver oracle</b><br/>generate the curtain<br/>on the real track<br/><i>eval/oracle.pt</i>"]
-    S["<b>cloudweaver sweep3d</b><br/>weave a 3D volume<br/>(200 curtains + NN fill),<br/>read it on the real track<br/><i>seedN/fm_3d.pt</i>"]
-    K["<b>cloudweaver ensemble</b><br/>10 seeds = 10 members<br/><i>eval/3d.pt</i>"]
-    C["<b>cloudweaver score</b><br/>RMSE, CRPS, KID, IoU,<br/>geometry + bootstrap SEs<br/><i>cells.csv, pairs.csv</i>"]
-    V["<b>cloudweaver volumes</b><br/>filled 3D IWC<br/><i>row.npz</i>"]
-    R["<b>cloudweaver render</b><br/>6.2 µm RTTOV images"]
-    P["<b>cloudweaver pkid</b><br/>KID vs the observed<br/>6.2 µm band"]
-    I --> O --> C
-    I --> S --> K --> C
-    S --> V --> R --> P
-```
+Every step is a subcommand of one CLI, `cloudweaver <step>` (`--help` on each).
 
-| Step | Command | Output |
-|---|---|---|
-| **(O)** oracle: 16 curtains generated on each scene's real overpass | `cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt` | `eval/oracle.pt` |
-| **(3D)** sweep: a full volume per scene, read back on the overpass (one seed; run seeds 0–9) | `cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0` | `eval/sweep3d/seed0/fm_3d.pt` |
-| **(3D) ensemble**: the 10 seeds as one 10-member cache | `cloudweaver ensemble --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt` | `eval/3d.pt` |
-| **Scores**: per-scene sums, then the paper's tables | `cloudweaver score scene eval/oracle.pt --name O --members 10`<br>`cloudweaver score scene eval/3d.pt --name 3D`<br>`cloudweaver score table O 3D` | `cells.csv`, `pairs.csv`, `rank.csv` |
-| **Full disk**: a whole SEVIRI disk, tile by tile, each inpainted from its solved neighbours | `python scripts/fdl_full_disk.py`, then `cloudweaver full-disk --whole-disk` | maps and figures |
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/pipeline_dark.svg">
+  <img src="assets/pipeline_light.svg" alt="Pipeline: the FDL test scenes go to oracle (curtains on the real track) and to sweep3d (a 3D volume per seed); ensemble combines the 10 seeds; score makes the paper's tables from both. Separately, volumes, render and pkid give the 6.2 µm render score." width="100%">
+</picture>
+</p>
+
+```bash
+# (O): 16 curtains per scene, generated on the real CloudSat track
+cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt
+
+# (3D): one full volume per scene and seed, read back on the track; run seeds 0-9
+cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0
+cloudweaver ensemble --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt
+
+# the paper's tables: per-scene scores, then the tables with bootstrap SEs
+cloudweaver score scene eval/oracle.pt --name O --members 10
+cloudweaver score scene eval/3d.pt --name 3D
+cloudweaver score table O 3D
+```
 
 `cells.csv` holds each model's values and SEs, `pairs.csv` the paired model differences, and
 `rank.csv` the rank histogram (Fig. 4); units are mg m⁻³ and km. Every command runs on one GPU or shards over
 `srun --ntasks=N ... --world_size N`, then `--merge` on the same output.
+
+A whole SEVIRI disk, tile by tile, each tile inpainted from its solved neighbours:
+`python scripts/fdl_full_disk.py`, then `cloudweaver full-disk --whole-disk`.
 
 <details>
 <summary><b>Ablations</b> (flags of <code>sweep3d</code>)</summary>

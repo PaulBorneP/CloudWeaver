@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1290 440" width="1290" height="440">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#6e7681"/></marker></defs>
+<path d="M290 78.0 L337 78.0" fill="none" stroke="#6e7681" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M290 222.0 L337 222.0" fill="none" stroke="#6e7681" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M610 78.0 L997 78.0" fill="none" stroke="#6e7681" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M610 222.0 L677 222.0" fill="none" stroke="#6e7681" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M950 222.0 L997 222.0" fill="none" stroke="#6e7681" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M475.0 276 L475.0 313" fill="none" stroke="#6e7681" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M610 370.0 L677 370.0" fill="none" stroke="#6e7681" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M950 370.0 L997 370.0" fill="none" stroke="#6e7681" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="20" y="24" width="270" height="252" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="20" y="24" width="5" height="252" fill="#9da7b3"/>
+<text x="38" y="52" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="16" font-weight="700" fill="#9da7b3">Input</text>
+<text x="38" y="76" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">FDL test scenes:</text>
+<text x="38" y="95" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">SEVIRI image (15 bands)</text>
+<text x="38" y="114" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">+ the CloudSat curtain</text>
+<text x="38" y="133" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">under its track (truth)</text>
+<rect x="340" y="24" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="340" y="24" width="5" height="108" fill="#4c9be8"/>
+<text x="358" y="52" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#4c9be8">oracle</text>
+<text x="358" y="76" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">16 curtains generated on</text>
+<text x="358" y="95" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">each scene&#x27;s real track</text>
+<text x="358" y="119" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ eval/oracle.pt</text>
+<rect x="340" y="168" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="340" y="168" width="5" height="108" fill="#4c9be8"/>
+<text x="358" y="196" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#4c9be8">sweep3d</text>
+<text x="358" y="220" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">a 3D volume: 200 curtains + NN</text>
+<text x="358" y="239" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">fill, read on the real track</text>
+<text x="358" y="263" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ seedN/fm_3d.pt, seeds 0-9</text>
+<rect x="680" y="168" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="680" y="168" width="5" height="108" fill="#2bb3a3"/>
+<text x="698" y="196" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#2bb3a3">ensemble</text>
+<text x="698" y="220" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the 10 seeds as one</text>
+<text x="698" y="239" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">10-member ensemble</text>
+<text x="698" y="263" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ eval/3d.pt</text>
+<rect x="1000" y="24" width="270" height="252" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="1000" y="24" width="5" height="252" fill="#a983f0"/>
+<text x="1018" y="52" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#a983f0">score</text>
+<text x="1018" y="76" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the paper&#x27;s tables, (O) and (3D):</text>
+<text x="1018" y="95" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">RMSE, CRPS, MAE, KID, IoU,</text>
+<text x="1018" y="114" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">cloud top / base / thickness,</text>
+<text x="1018" y="133" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">bootstrap SEs over test days</text>
+<text x="1018" y="263" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ cells.csv, pairs.csv, rank.csv</text>
+<rect x="340" y="316" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="340" y="316" width="5" height="108" fill="#2bb3a3"/>
+<text x="358" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#2bb3a3">volumes</text>
+<text x="358" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">filled 3D ice water content</text>
+<text x="358" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">of a sweep, per scene</text>
+<text x="358" y="411" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ volumes/&lt;row&gt;.npz</text>
+<rect x="680" y="316" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="680" y="316" width="5" height="108" fill="#2bb3a3"/>
+<text x="698" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#2bb3a3">render</text>
+<text x="698" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">6.2 µm water-vapour images</text>
+<text x="698" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">(RTTOV over ERA5)</text>
+<text x="698" y="411" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ renders/&lt;id&gt;.npz</text>
+<rect x="1000" y="316" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="1000" y="316" width="5" height="108" fill="#a983f0"/>
+<text x="1018" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#a983f0">pkid</text>
+<text x="1018" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">KID against the observed</text>
+<text x="1018" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">6.2 µm band: the ablation&#x27;s</text>
+<text x="1018" y="406" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">&quot;Render&quot; column</text>
+</svg>
