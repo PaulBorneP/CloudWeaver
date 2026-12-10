@@ -45,7 +45,6 @@ def log_hyperparameters(object_dict: dict) -> None:
     hparams["trainer"] = _to_dict(cfg["trainer"])
 
     hparams["callbacks"] = _to_dict(cfg.get("callbacks"))
-    hparams["extras"] = _to_dict(cfg.get("extras"))
 
     hparams["task_name"] = cfg.get("task_name")
     hparams["tags"] = cfg.get("tags")

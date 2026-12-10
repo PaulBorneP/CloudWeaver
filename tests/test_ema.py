@@ -8,7 +8,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from cloudweaver.data.collate import channel_names_collate
-from cloudweaver.model.flow_matching_module import Module, checkpoint_weights
+from cloudweaver.model.flow_matching_module import checkpoint_weights
 
 from conftest import tiny_module
 

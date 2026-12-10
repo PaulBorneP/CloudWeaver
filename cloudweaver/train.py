@@ -32,23 +32,11 @@ log = utils.get_pylogger(__name__)
 
 def apply_backends(backends: dict) -> None:
     """Process-wide GPU knobs from `cfg.backends` (configs/hardware/)."""
-    # per GPU type (configs/hardware/): TF32 is a ~9x fp32-matmul slowdown on MI300A
     torch.set_float32_matmul_precision(backends.get("matmul_precision", "high"))
     # fixed input shapes: let cuDNN autotune once
     torch.backends.cudnn.benchmark = backends.get("cudnn_benchmark", True)
     torch.backends.cudnn.deterministic = backends.get("cudnn_deterministic", False)
-    # MI300A: "cublas" (rocBLAS); hipBLASLt costs ~0.5 s of host time per backward GEMM
-    if backends.get("blas_library"):
-        torch.backends.cuda.preferred_blas_library(backends["blas_library"])
-    # MI300A: false (the compiled ROCm flash-attention backward fails a stride check)
     torch.backends.cuda.enable_flash_sdp(backends.get("flash_sdp", True))
-    # MI300A: true (hipBLASLt's bias-epilogue GEMM); read once, at the first GPU addmm
-    if backends.get("disable_addmm_lt"):
-        os.environ["DISABLE_ADDMM_CUDA_LT"] = "1"
-    # false: inductor keeps compiled convs in their layout; null: its default
-    if backends.get("inductor_layout_opt") is not None:
-        import torch._inductor.config as inductor_config
-        inductor_config.layout_optimization = bool(backends["inductor_layout_opt"])
 
 
 @utils.task_wrapper

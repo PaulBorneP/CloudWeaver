@@ -41,8 +41,6 @@ class InceptionFeatures(nn.Module):
     uint8 image (high altitude on top) on 3 channels. The paper's KID: window = stride = the
     canvas, the whole curtain as one image.
     """
-    feature_dim = 2048
-
     def __init__(self):
         super().__init__()
         from torch_fidelity.feature_extractor_inceptionv3 import FeatureExtractorInceptionV3

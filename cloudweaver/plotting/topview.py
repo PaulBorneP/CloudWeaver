@@ -1,16 +1,15 @@
 """Top views of a volume [L, H, W] in display space (NaN where unobserved): the water path, cloud
-heights, and the running mean a curtain sweep paints into.
+heights.
 
 Two IWP display scales: `IWP_LOG_RANGE` (log10 IWP) and `IWP_LOG1P_RANGE` (log10(1 + IWP)).
 """
 import numpy as np
-import torch
 
 from cloudweaver.plotting.style import (CLEAR_COLOR, CMAP, HEIGHT_CMAP, HEIGHT_RANGE_KM, LEVEL_M,
                                 bounds, is_log, level_altitudes_km, to_display)
 
 __all__ = ["CLEAR_COLOR", "HEIGHT_CMAP", "HEIGHT_RANGE_KM", "IWP_CMAP", "IWP_LOG_RANGE",
-           "IWP_LOG1P_RANGE", "CLOUD_MARGIN_DEC", "DZ_M", "CurtainAccumulator", "cloud_heights",
+           "IWP_LOG1P_RANGE", "CLOUD_MARGIN_DEC", "DZ_M", "cloud_heights",
            "draw_iwp_map", "log_field", "water_path"]
 
 DZ_M = LEVEL_M
@@ -70,35 +69,6 @@ def cloud_heights(vol_disp, name):
     top = alt[cloudy.argmax(axis=0)]
     base = alt[L - 1 - cloudy[::-1].argmax(axis=0)]
     return tuple(np.where(anyc, h, np.nan).astype(np.float32) for h in (top, base))
-
-
-class CurtainAccumulator:
-    """Running mean of curtain curtains on a [L, H, W] volume: `add(ys, xs, curtain [L, n])` (float64)."""
-
-    def __init__(self, L, H, W, device="cpu", dtype=torch.float64):
-        self.acc = torch.zeros(L, H, W, device=device, dtype=dtype)
-        self.hits = torch.zeros(H, W, device=device, dtype=dtype)
-
-    def add(self, ys, xs, curtain):
-        ys = torch.as_tensor(np.asarray(ys), dtype=torch.long, device=self.acc.device)
-        xs = torch.as_tensor(np.asarray(xs), dtype=torch.long, device=self.acc.device)
-        c = torch.as_tensor(np.asarray(curtain) if not torch.is_tensor(curtain) else curtain)
-        c = c.to(device=self.acc.device, dtype=self.acc.dtype)
-        # pixel-major view of the accumulator: one scatter for every level at once
-        self.acc.permute(1, 2, 0).index_put_((ys, xs), c.T, accumulate=True)
-        self.hits.index_put_((ys, xs), torch.ones_like(ys, dtype=self.hits.dtype),
-                             accumulate=True)
-
-    @property
-    def observed(self):
-        """[H, W] bool: pixels at least one curtain crossed."""
-        return self.hits > 0
-
-    def volume(self):
-        """The mean volume [L, H, W] as numpy float32, NaN where no curtain passed."""
-        vol = torch.where(self.observed, self.acc / self.hits.clamp(min=1),
-                          torch.full_like(self.acc, float("nan")))
-        return vol.float().cpu().numpy()
 
 
 def target_water_path(model, batch, idx, ch, name, w, dz_m=DZ_M):

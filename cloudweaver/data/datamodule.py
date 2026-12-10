@@ -1,5 +1,4 @@
-from collections import OrderedDict
-from typing import Dict, List, Optional, Union
+from typing import Optional
 
 from omegaconf import DictConfig
 from lightning.pytorch import LightningDataModule
@@ -38,11 +37,8 @@ class SingleDataModule(LightningDataModule):
         self.train_set: Optional[Dataset] = None
         self.valid_set: Optional[Dataset] = None
         self.test_set: Optional[Dataset] = None
-        self.predict_set: Dict[str, Dataset] = OrderedDict()
 
-    def _get_dataset_(
-        self, split_name: str, dataset_name: Optional[str] = None
-    ) -> Dataset:
+    def _get_dataset_(self, split_name: str) -> Dataset:
         transforms = TransformsWrapper(self.transforms.get(split_name))
         dataset = self.cfg_datasets.get(split_name)(transforms=transforms)
         sub = self.subsets.get(split_name)
@@ -62,26 +58,13 @@ class SingleDataModule(LightningDataModule):
             self.train_set = self._get_dataset_("train")
             self.valid_set = self._get_dataset_("valid")
             self.test_set = self._get_dataset_("test")
-        if (stage == "predict") and self.cfg_datasets.get("predict"):
-            for dataset_name in self.cfg_datasets.get("predict").keys():
-                self.predict_set[dataset_name] = self._get_dataset_(
-                    "predict", dataset_name=dataset_name
-                )
 
     # loaders are `_partial_` DataLoaders: bind the dataset
-    def train_dataloader(
-        self,
-    ) -> Union[DataLoader, List[DataLoader], Dict[str, DataLoader]]:
+    def train_dataloader(self) -> DataLoader:
         return self.cfg_loaders.get("train")(self.train_set)
 
-    def val_dataloader(self) -> Union[DataLoader, List[DataLoader]]:
+    def val_dataloader(self) -> DataLoader:
         return self.cfg_loaders.get("valid")(self.valid_set)
 
-    def test_dataloader(self) -> Union[DataLoader, List[DataLoader]]:
+    def test_dataloader(self) -> DataLoader:
         return self.cfg_loaders.get("test")(self.test_set)
-
-    def predict_dataloader(self) -> Union[DataLoader, List[DataLoader]]:
-        return [self.cfg_loaders.get("predict")(ds) for ds in self.predict_set.values()]
-
-    def teardown(self, stage: Optional[str] = None):
-        pass

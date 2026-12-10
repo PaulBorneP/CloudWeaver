@@ -28,14 +28,3 @@ def read_by_ids(datamodule, split, sample_ids, device):
                else [dataset[i] for i in idxs])
     return {k: (v.to(device) if torch.is_tensor(v) else v)
             for k, v in channel_names_collate(samples).items()}
-
-
-def cloud_cover(batch, channel="iwc"):
-    """[B] fraction of each sample's columns (< raw_W) with any cloud in `channel` (target > -1)."""
-    names = list(batch.get("channel_names") or [])
-    target = batch["target"]                                   # [B, C, L, W]
-    cs = target[:, names.index(channel)] if channel in names else target.amax(1)
-    cloudy = (torch.nan_to_num(cs, nan=-1.0) > -1.0 + 1e-3).any(1)          # [B, W]
-    cols = torch.arange(cloudy.shape[-1], device=cloudy.device)
-    valid = cols[None] < batch["raw_W"].to(cloudy.device)[:, None]
-    return (cloudy & valid).sum(1).float() / valid.sum(1).clamp_min(1).float()
