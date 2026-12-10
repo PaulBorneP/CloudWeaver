@@ -401,6 +401,7 @@ dependencies = [
 [package.optional-dependencies]
 fulldisk = [
     { name = "eumdac" },
+    { name = "pyproj" },
     { name = "satpy" },
 ]
 render = [
@@ -434,6 +435,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.0.2" },
     { name = "pyarrow", specifier = ">=23.0.1" },
     { name = "pyorbital", marker = "extra == 'render'", specifier = ">=1.7.0" },
+    { name = "pyproj", marker = "extra == 'fulldisk'", specifier = ">=3.6" },
     { name = "pyproj", marker = "extra == 'render'", specifier = ">=3.6" },
     { name = "pyrootutils", specifier = ">=1.0.4" },
     { name = "rasterio", specifier = ">=1.4.4" },

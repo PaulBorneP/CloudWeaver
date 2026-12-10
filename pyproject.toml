@@ -32,10 +32,12 @@ dependencies = [
 cloudweaver = "cloudweaver.eval:main"
 
 [project.optional-dependencies]
-# a SEVIRI full disk (scripts/fdl_full_disk.py: EUMETSAT Data Store, EUMDAC_KEY / EUMDAC_SECRET)
+# a SEVIRI full disk (scripts/fdl_full_disk.py: EUMETSAT Data Store, EUMDAC_KEY / EUMDAC_SECRET;
+# `cloudweaver full-disk`: the geostationary projection, pyproj)
 fulldisk = [
     "eumdac>=3.1.1",
     "satpy>=0.60.0",
+    "pyproj>=3.6",
 ]
 # the 6.2 um renders (cloudweaver.render): ERA5 from the public ARCO zarr over https, the SEVIRI
 # geometry; pyrttov itself comes with an RTTOV 13.2 build (cloudweaver/render/wv62.py)
