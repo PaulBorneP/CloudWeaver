@@ -33,14 +33,20 @@
 <text x="698" y="220" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the 10 seeds as one</text>
 <text x="698" y="239" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">10-member ensemble</text>
 <text x="698" y="263" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ eval/3d.pt</text>
-<rect x="1000" y="24" width="270" height="252" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
-<rect x="1000" y="24" width="5" height="252" fill="#a983f0"/>
+<rect x="1000" y="24" width="270" height="400" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<rect x="1000" y="24" width="5" height="400" fill="#a983f0"/>
 <text x="1018" y="52" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#a983f0">score</text>
-<text x="1018" y="76" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the paper&#x27;s tables, (O) and (3D):</text>
-<text x="1018" y="95" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">RMSE, CRPS, MAE, KID, IoU,</text>
-<text x="1018" y="114" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">cloud top / base / thickness,</text>
-<text x="1018" y="133" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">bootstrap SEs over test days</text>
-<text x="1018" y="263" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ cells.csv, pairs.csv, rank.csv</text>
+<text x="1018" y="76" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the paper&#x27;s tables, with</text>
+<text x="1018" y="95" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">bootstrap SEs over test days:</text>
+<text x="1018" y="114" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3"></text>
+<text x="1018" y="133" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">(O), (3D): RMSE, CRPS, MAE,</text>
+<text x="1018" y="152" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">KID, IoU, cloud top / base /</text>
+<text x="1018" y="171" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">thickness</text>
+<text x="1018" y="190" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3"></text>
+<text x="1018" y="209" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the ablation&#x27;s Render column:</text>
+<text x="1018" y="228" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">p-KID of the renders against</text>
+<text x="1018" y="247" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the observed 6.2 µm band</text>
+<text x="1018" y="411" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ cells.csv, pairs.csv, rank.csv</text>
 <rect x="340" y="316" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
 <rect x="340" y="316" width="5" height="108" fill="#2bb3a3"/>
 <text x="358" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#2bb3a3">volumes</text>
@@ -53,10 +59,4 @@
 <text x="698" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">6.2 µm water-vapour images</text>
 <text x="698" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">(RTTOV over ERA5)</text>
 <text x="698" y="411" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ renders/&lt;id&gt;.npz</text>
-<rect x="1000" y="316" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
-<rect x="1000" y="316" width="5" height="108" fill="#a983f0"/>
-<text x="1018" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#a983f0">score pkid</text>
-<text x="1018" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">p-KID of the renders against</text>
-<text x="1018" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the observed 6.2 µm band:</text>
-<text x="1018" y="406" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the ablation&#x27;s Render column</text>
 </svg>

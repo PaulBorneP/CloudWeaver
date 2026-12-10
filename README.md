@@ -82,7 +82,7 @@ Every step is a subcommand of one CLI, `cloudweaver <step>` (`--help` on each).
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/pipeline_dark.svg">
-  <img src="assets/pipeline_light.svg" alt="Pipeline: the FDL test scenes go to oracle (curtains on the real track) and to weave (a 3D volume per seed); ensemble combines the 10 seeds; score makes the paper's tables from both. Separately, volumes, render and pkid give the 6.2 µm render score." width="100%">
+  <img src="assets/pipeline_light.svg" alt="Pipeline: the FDL test scenes go to oracle (curtains on the real track) and to weave (a 3D volume per seed); ensemble combines the 10 seeds; volumes and render turn the woven volumes into 6.2 µm images; score makes all the paper's tables from the oracle, the ensemble and the renders." width="100%">
 </picture>
 </p>
 
@@ -94,16 +94,15 @@ cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt
 cloudweaver weave --no_curtains --seed 0 --out_dir eval/weave/seed0
 cloudweaver ensemble --arm nn:200 --out eval/3d.pt eval/weave/seed*/fm_3d.pt
 
-# the paper's tables: per-scene scores, then the tables with bootstrap SEs
-cloudweaver score scene eval/oracle.pt --name O --members 10
-cloudweaver score scene eval/3d.pt --name 3D
-cloudweaver score table O 3D
-
-# the ablation's Render column: the volumes rendered in the 6.2 µm band (RTTOV, below), then their
-# p-KID against the observed band
+# the 6.2 µm renders of the volumes, for the ablation's Render column (RTTOV, below)
 cloudweaver volumes --cache_dir eval/weave/seed0 --out eval/volumes
 cloudweaver render --stage era5   --vol-dir eval/volumes                     # needs internet
 cloudweaver render --stage render --vol-dir eval/volumes --out eval/renders  # CPU
+
+# the scores: per-scene sums, then the tables with bootstrap SEs; p-KID of the renders
+cloudweaver score scene eval/oracle.pt --name O --members 10
+cloudweaver score scene eval/3d.pt --name 3D
+cloudweaver score table O 3D
 cloudweaver score pkid features --renders eval/renders --feat eval/pkid      # 1 GPU
 cloudweaver score pkid table --feat eval/pkid
 ```
