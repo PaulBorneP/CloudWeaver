@@ -1,26 +1,28 @@
 """The 3D reconstruction of a test split, read back on the real overpass and scored against it.
 
 Per scene, two arms:
-- **oracle**: one `generate` on the real overpass (the model is asked for the scored curtain).
+- **oracle**: one `generate` on the real overpass (the model is asked for the scored curtain),
+  drawn as `cloudweaver oracle` draws it (`common.sample_batch`).
 - **sweep + fill**: `--n_curtains` curtains through the scene (`CurtainProbe.sweep_sequential_batched`;
   `--independent`: no context), the volume hole-filled by each of `--fills` (nn, tv_iso,
   tv_moore, bilinear; `fills.py`) after n curtains for n in `--snapshots`, read on the track.
 
-Scene r's curtains and noise come from `sample_seed(--seed, sample_id)` (`--members M`: M draws
-per scene, `member_seed`), so a scene's draw does not depend on subset, batch or rank.
+Member m of a scene draws its curtains, its sweep noise and its oracle noise from
+`derive_seed(--seed, sample_id, m)` (`--members M`: m < M), the seed `cloudweaver oracle --seed`
+gives the scene's member m, so a draw does not depend on subset, batch or rank.
 
 Output (`--out_dir`): `track/<row>.pt` per scene (resumable, sharded `rank::world_size`),
 `curtains/<row>.pt` with every curtain (not with `--no_curtains`), `plots/`, and after `--merge`
 `fm_3d.pt`: the stored-space cache `score` reads, oracle as `y_hat_profile_data_list`, the fills
 as `fill_profile_data_list[fill][n]`, `track_hit[n]`.
 
-The defaults are the paper's (3D) sweep (one seed of the ten `ensemble` combines):
-    cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0
+The defaults are the paper's (3D) run (one seed of the ten `ensemble` combines):
+    cloudweaver weave --no_curtains --seed 0 --out_dir eval/weave/seed0
     ... --fills nn tv_moore bilinear                                 # Variational / Bilinear
     ... --curtain_sampler uniform --independent                        # Random + I
     ... --curtain_sampler parallel --independent --n_curtains 256        # Parallel + I
     ... --curtain_sampler crisscross --n_curtains 512                    # Criss-cross + S
-    srun --ntasks=4 ... cloudweaver sweep3d ... --world_size 4; cloudweaver sweep3d --merge --out_dir <same>
+    srun --ntasks=4 ... cloudweaver weave ... --world_size 4; cloudweaver weave --merge --out_dir <same>
 """
 
 import pyrootutils
@@ -50,15 +52,14 @@ from torch.utils.data import DataLoader
 from cloudweaver.data.collate import channel_names_collate
 from cloudweaver.data.constants import CS_VARS
 from cloudweaver.evaluate.common import (SPLIT_KEYS, build_dataset, load_hardware, load_model, local_device,
-                                 norm_spec, rank_world, to_stored)
+                                 member_seeds, norm_spec, rank_world, sample_batch, to_stored)
 from cloudweaver.evaluate.fills import BATCHED_FILLS, fill_scenes
 from cloudweaver.plotting.topview import target_water_path
 from cloudweaver.plotting.topview import IWP_LOG1P_RANGE, water_path
 from cloudweaver.plotting.scene import draw_scene_cond
 from cloudweaver.model.curtain_probe import CurtainProbe, draw_tracks
-from cloudweaver.plotting.style import CMAP, to_display
+from cloudweaver.plotting.style import CMAP, bounds, to_display, to_physical
 
-DEC_PER_UNIT = 6.0          # stored [0, 1] is minmax log10 IWC over 1e-5..10 g m^-3: 6 decades
 
 
 class CompiledUnderAutocast(torch.nn.Module):
@@ -82,22 +83,11 @@ class CompiledUnderAutocast(torch.nn.Module):
             return getattr(super().__getattr__("eager"), name)
 
 
-def sample_seed(seed, sample_id):
-    """One integer per (run seed, scene): its curtains, sweep noise and oracle noise."""
-    return int(np.random.SeedSequence([int(seed), int(sample_id)]).generate_state(1)[0])
-
-
-def member_seed(seed, sample_id, member):
-    """`sample_seed` for ensemble member `member` of a scene; member 0 is `sample_seed` itself."""
-    if member == 0:
-        return sample_seed(seed, sample_id)
-    return int(np.random.SeedSequence([int(seed), int(sample_id), int(member)])
-               .generate_state(1)[0])
-
-
 def batch_seeds(seed, sample_ids, members):
-    """Row seeds of a batch whose scenes each repeat `members` times, member-major per scene."""
-    return [member_seed(seed, sid, m) for sid in sample_ids for m in range(members)]
+    """Row seeds of a batch whose scenes each repeat `members` times in a row: scene-major
+    `member_seeds`, one integer per row for its curtains, sweep noise and oracle noise."""
+    per = member_seeds(seed, sample_ids, range(members))            # member-major
+    return [per[m * len(sample_ids) + s] for s in range(len(sample_ids)) for m in range(members)]
 
 
 def subset_rows(n_total, n_samples, subset_seed):
@@ -119,16 +109,15 @@ def norm_to_stored(x_norm, dtype=torch.float32):
 
 
 @torch.no_grad()
-def oracle(model, batch, seeds, autocast_ctx):
-    """One `generate` per scene on its real overpass -> [B, n_gen, Z, ALONG] normalized."""
-    L, ALONG = model.img_size
-    dev = batch["image"].device
-    z = torch.cat([model.noise_scale * torch.randn(
-        1, model.out_channels, L, ALONG, device=dev,
-        generator=torch.Generator(device=dev).manual_seed(int(sd))) for sd in seeds])
-    with autocast_ctx:
-        cond, cond_mask = model.encode_cond(batch)
-        return model.generate(cond, cond_mask, z=z).float()
+def oracle(model, batch, members, seed, autocast_ctx):
+    """`members` generations per scene on its real overpass, `sample_batch`'s (the `oracle`
+    command's) -> [B, n_gen, Z, ALONG] normalized, scene-major as `batch` (each scene `members`
+    times in a row)."""
+    B = len(batch["sample_id"])
+    scenes = {k: (v[::members] if torch.is_tensor(v) and v.dim() and v.shape[0] == B else v)
+              for k, v in batch.items()}
+    x = sample_batch(model, scenes, members, members, seed, autocast_ctx)   # [M, S, ...]
+    return x.transpose(0, 1).reshape(B, *x.shape[2:])
 
 
 def plot_scene(path, image, mask, target_iwp, tys, txs, maps, maes, cover, row, date, fills,
@@ -181,7 +170,7 @@ def process_batch(model, probe, batch, rows, plot_rows, name, args, autocast_ctx
     seeds = batch_seeds(args.seed, batch["sample_id"][::M].tolist(), M)
     cloudsat_tracks = [real_track(batch["overpass_mask"][b], batch["raw_W"][b]) for b in range(B)]
     target = model.target_channels(batch)[:, ch]
-    y_oracle = oracle(model, batch, seeds, autocast_ctx)[:, ch]
+    y_oracle = oracle(model, batch, M, args.seed, autocast_ctx)[:, ch]
 
     filled_track = [{f: {} for f in args.fills} for _ in range(B)]
     hit = [{} for _ in range(B)]
@@ -252,11 +241,16 @@ def mae(a, b):
     return float((a.float() - b.float()).abs().mean())
 
 
-def mae_phys_mg(a, b):
-    """MAE of two stored-space curtains in physical IWC, mg m^-3."""
-    lo = -5.0                                     # log10 of the 1e-5 g m^-3 floor
-    to_mg = lambda x: 1e3 * torch.pow(10.0, x.double() * DEC_PER_UNIT + lo)
-    return float((to_mg(a) - to_mg(b)).abs().mean())
+def decades(name):
+    """Display units (decades for IWC) per stored unit: a stored-space MAE times this."""
+    lo, hi = bounds(name)
+    return hi - lo
+
+
+def mae_phys_mg(a, b, name):
+    """MAE of two stored-space curtains in physical units x 1000 (mg m^-3 for IWC)."""
+    phys = lambda x: to_physical(x.double(), name, space="stored")        # noqa: E731
+    return float(1e3 * (phys(a) - phys(b)).abs().mean())
 
 
 # meta keys a resume must agree with: anything that changes what a row's files hold
@@ -277,7 +271,7 @@ def run(args):
     print(f"device {device} (rank {rank}) | hardware {hw_name}")
     if model.inpainting_prob <= 0:
         raise SystemExit("this checkpoint has no inpainting mask channel -- the sequential "
-                         "sweep needs a model trained with inpainting_prob > 0")
+                         "weave needs a model trained with inpainting_prob > 0")
 
     model.last_pass_fp32 = args.last_pass_fp32
     if args.compile:
@@ -297,8 +291,7 @@ def run(args):
         "sampling": {"method": model.method, "steps": model.steps,
                      "seed": args.seed, "n_curtains": args.n_curtains,
                      "autocast": "bf16" if device.type == "cuda" else "fp32"},
-        "seeding": ("sample_seed(seed, sample_id)" if args.members == 1 else
-                    "member_seed(seed, sample_id, member)"),
+        "seeding": "derive_seed(seed, sample_id, member)",
         "members": args.members,
         "arm": "independent" if args.independent else "sequential",
         "curtain_sampler": args.curtain_sampler,
@@ -374,7 +367,7 @@ def run(args):
             if small["raw_W"] <= 0:
                 continue
             row = small["row"]
-            dec = {n: {f: DEC_PER_UNIT * mae(small["fills"][f][n], small["target"])
+            dec = {n: {f: decades(name) * mae(small["fills"][f][n], small["target"])
                        for f in args.fills} for n in args.snapshots}
             if maps is not None:
                 tys, txs = big["track_ys"].numpy(), big["track_xs"].numpy()
@@ -397,7 +390,7 @@ def run(args):
             maes = " | ".join(f"@{n} " + " ".join(f"{f} {dec[n][f]:.3f}" for f in args.fills)
                               for n in args.snapshots)
             print(f"row {row}: track MAE dec: oracle "
-                  f"{DEC_PER_UNIT * mae(small['oracle'], small['target']):.3f} | {maes}")
+                  f"{decades(name) * mae(small['oracle'], small['target']):.3f} | {maes}")
         print(f"batch {i}: {len(rows)} rows in {time.time() - t0:.0f}s")
 
 
@@ -449,8 +442,8 @@ def write_merged(per, meta, out_dir, out):
     # every cell of every track (clear sky included); an ensemble's members join along columns
     cat = lambda xs: torch.cat(xs, dim=1 if n_ens > 1 else 0)               # noqa: E731
     tgt = torch.cat(blob["dardar_profile_data_list"])
-    score = lambda pred: (f"{DEC_PER_UNIT * mae(pred, tgt):.3f} dec  "
-                          f"{mae_phys_mg(pred, tgt):.2f} mg m-3")
+    score = lambda pred: (f"{decades(name) * mae(pred, tgt):.3f} dec  "
+                          f"{mae_phys_mg(pred, tgt, name):.2f} mg m-3")
     print(f"merged {len(per)} samples x {n_ens} member(s) -> {out}\ntrack MAE ({name}"
           f"{', member mean' if n_ens > 1 else ''}):")
     print(f"  {'oracle':>16}  {score(cat(oracle_list))}")
@@ -473,8 +466,9 @@ def main():
     p.add_argument("--subset_seed", type=int, default=0,
                    help="seeds the subset draw only, so it is fixed across checkpoints")
     p.add_argument("--rows", type=int, nargs="*", default=None,
-                   help="sweep exactly these rows of the split instead of the seeded subset (a scene's "
-                        "draw depends on (seed, sample_id) only, so it matches its draw in any larger run)")
+                   help="weave exactly these rows of the split instead of the seeded subset (a scene's "
+                        "draw depends on (seed, sample_id, member) only, so it matches its draw in any "
+                        "larger run)")
     p.add_argument("--n_curtains", type=int, default=200, help="curtains swept per scene")
     p.add_argument("--curtain_sampler", default="emptiest",
                    choices=CurtainProbe.CURTAIN_SAMPLERS,
@@ -496,8 +490,8 @@ def main():
                    help="ODE steps for the sweep and the oracle (the paper: 10)")
     p.add_argument("--sampling_method", default="euler", choices=["euler", "heun"])
     p.add_argument("--seed", type=int, default=0,
-                   help="scene r's oracle noise, curtain draw and sweep noise all come from "
-                        "sample_seed(seed, sample_id): a new draw per scene, one per seed")
+                   help="member m of a scene draws its oracle noise, curtains and sweep noise "
+                        "from derive_seed(seed, sample_id, m): a new draw per scene, one per seed")
     p.add_argument("--tv_lambda", type=float, default=1.0)
     p.add_argument("--tv_l1", type=float, default=0.001, help="l1 weight of tv_iso / tv_moore")
     p.add_argument("--tv_iters", type=int, default=2000)
@@ -512,7 +506,7 @@ def main():
                         "noise as the sequential sweep)")
     p.add_argument("--members", type=int, default=1,
                    help="ensemble members per scene, each its own curtains and noise "
-                        "(member_seed); must divide --batch_size")
+                        "(derive_seed(seed, sample_id, member)); must divide --batch_size")
     p.add_argument("--tv_batch", type=int, default=8,
                    help="scenes per TV-L1 solve; 1 = the exact per-scene fill")
     p.add_argument("--no_compile", dest="compile", action="store_false",
@@ -523,7 +517,7 @@ def main():
     p.add_argument("--no_curtains", dest="curtains", action="store_false",
                    help="don't write curtains/<row>.pt (every curtain's curtain: ~8.6 MB per scene "
                         "at 250 curtains, 181 GB over the test split); track/ and plots/ are "
-                        "unchanged, but fm_3d_fill.py & co. need curtains/")
+                        "unchanged, but `cloudweaver volumes` needs curtains/")
     p.add_argument("--draw_threads", type=int, default=8,
                    help="threads drawing the next batch's curtains while this one sweeps")
     p.add_argument("--num_workers", type=int, default=2)

@@ -1,20 +1,21 @@
 """One entry point for inference and evaluation: `cloudweaver <command> [args]` (`--help` per command).
 
-    oracle     (O): curtains generated on the real overpass        evaluate/evaluate_fdl_fm.py
-    sweep3d    (3D): sequential curtains + fill, read on the track  evaluate/evaluate_fm_3d.py
-    ensemble   single-seed sweeps -> one multi-member cache         evaluate/ensemble_seeds.py
-    score      per-scene scores, then the tables                    evaluate/score.py
-    full-disk  a whole SEVIRI disk, tiled                           evaluate/fm_full_disk.py
-    volumes    filled 3D IWC volumes of a sweep                     evaluate/fm_3d_fill_volumes.py
-    render     6.2 um RTTOV renders of the volumes                  render/batch.py
-    pkid       p-KID of the renders                                 render/pkid.py
+    oracle     (O): curtains generated on the real overpass       evaluate/evaluate_fdl_fm.py
+    weave      (3D): curtains woven into a volume + fill          evaluate/weave.py
+    ensemble   single-seed weave runs -> one multi-member cache   evaluate/ensemble_seeds.py
+    score      per-scene scores, then the tables                  evaluate/score.py
+    full-disk  a whole SEVIRI disk, tiled                         evaluate/fm_full_disk.py
+    volumes    filled 3D IWC volumes of a weave run               evaluate/fm_3d_fill_volumes.py
+    render     6.2 um RTTOV renders of the volumes                render/batch.py
+    pkid       p-KID of the renders                               render/pkid.py
 """
 import importlib
 import sys
 
 COMMANDS = {
     "oracle": "cloudweaver.evaluate.evaluate_fdl_fm",
-    "sweep3d": "cloudweaver.evaluate.evaluate_fm_3d",
+    "weave": "cloudweaver.evaluate.weave",
+    "sweep3d": "cloudweaver.evaluate.weave",            # the old name, kept working
     "ensemble": "cloudweaver.evaluate.ensemble_seeds",
     "stack": "cloudweaver.evaluate.ensemble_seeds",      # the old name, kept working
     "score": "cloudweaver.evaluate.score",

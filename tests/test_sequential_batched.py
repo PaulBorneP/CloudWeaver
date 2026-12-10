@@ -60,7 +60,7 @@ def test_batched_matches_per_scene():
 
 
 def test_predrawn_tracks_and_no_curtains_match():
-    """Curtains drawn ahead on threads sharing one probe (as `evaluate_fm_3d.py` does) and
+    """Curtains drawn ahead on threads sharing one probe (as `weave.py` does) and
     `keep_curtains=False` must leave the sweep exactly as the default path draws it."""
     from concurrent.futures import ThreadPoolExecutor
 

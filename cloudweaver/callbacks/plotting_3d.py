@@ -2,6 +2,7 @@
 water paths: | scene | 6.2 um | raw sweep | filled |.
 """
 import matplotlib.pyplot as plt
+import torch
 
 from cloudweaver.callbacks.base import PlotCallback
 from cloudweaver.callbacks.pinned import read_by_ids
@@ -9,7 +10,7 @@ from cloudweaver.model.curtain_probe import CurtainProbe
 from cloudweaver.plotting.scene import draw_scene_cond, draw_wv, scene_bands
 from cloudweaver.plotting.style import bounds, label
 from cloudweaver.plotting.topview import draw_iwp_map, water_path
-from cloudweaver.evaluate.fills import nn_inpaint_volume
+from cloudweaver.evaluate.fills import nn_fill
 from cloudweaver.utils.tv_inpaint import inpaint_volume
 
 
@@ -68,7 +69,8 @@ class Plot3DIntegratedCallback(PlotCallback):
     def fill_volume(self, vol, hits, name, device=None):
         """Fill the sweep's NaN holes per ``fill`` -> (vol [L, H, W] all finite, label)."""
         if self.fill == "nn":
-            return nn_inpaint_volume(vol, hits > 0), "3D nearest-neighbour filled"
+            filled = nn_fill(torch.from_numpy(vol)[None], torch.from_numpy(hits)[None])[0]
+            return filled.numpy(), "3D nearest-neighbour filled"
         filled, iters = inpaint_volume(vol, hits > 0, bounds(name)[0],
                                        lambda_tv=self.tv_lambda, lambda_l1=self.tv_l1,
                                        n_iter=self.tv_iters, device=device)

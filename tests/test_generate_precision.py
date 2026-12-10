@@ -54,7 +54,7 @@ def test_compiled_only_under_autocast(monkeypatch):
             return z
 
     monkeypatch.setattr(torch, "compile", lambda net, **kw: Net("compiled"))
-    from cloudweaver.evaluate.evaluate_fm_3d import CompiledUnderAutocast
+    from cloudweaver.evaluate.weave import CompiledUnderAutocast
     wrapped = CompiledUnderAutocast(Net())
     z = torch.zeros(1)
     with torch.autocast("cpu", dtype=torch.bfloat16):

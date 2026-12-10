@@ -1,4 +1,4 @@
-"""Combine single-member `sweep3d` caches (one per --seed) into one M-member ensemble cache: the
+"""Combine single-member `weave` caches (one per --seed) into one M-member ensemble cache: the
 `--arm` fill of seed m becomes member m (the paper's (3D): seeds 0-9, nn:200).
 
     cloudweaver ensemble --arm nn:200 --out <3d.pt> <seed0/fm_3d.pt> <seed1/fm_3d.pt> ...
@@ -47,7 +47,7 @@ def main():
         for i in range(len(ref["sample_id"]))]
     out["n_ensemble"] = len(blobs)
     out["stacked_from"] = {"caches": list(a.caches), "arm": a.arm, "seeds": seeds,
-                           "note": "member m = the --seed seeds[m] sweep's fill, read back on the track"}
+                           "note": "member m = the --seed seeds[m] weave run's fill, read back on the track"}
     torch.save(out, a.out)
     print(f"-> {a.out}: {len(blobs)} members, seeds {seeds}, arm {a.arm}")
 

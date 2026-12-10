@@ -1,4 +1,4 @@
-"""Filled 3D IWC volumes of a `sweep3d` run (from its curtains/), for the renders.
+"""Filled 3D IWC volumes of a `weave` run (from its curtains/), for the renders.
 
     <out>/<folder>/<row>.npz    `iwc` [80, 256, 256] float32, g m-3, level 0 on top, 0 = clear sky
     <out>/rows.csv              `row,sample_id` (`render --rows-csv`)
@@ -7,7 +7,7 @@ The folders are `render.batch.SOURCES`'s: the random sweep's nn / tv_moore / bil
 random_nn / random_tv / random_bilinear, another sweep's to `--folder` (random_indep, parallel,
 crisscross). Rows: the first `--n_rows` of the sweep's subset. Resumable; ranks take `rank::world_size`.
 
-    cloudweaver volumes --cache_dir <sweep> --out <dir> [--fills nn] [--folder parallel]
+    cloudweaver volumes --cache_dir <weave out_dir> --out <dir> [--fills nn] [--folder parallel]
 """
 
 import pyrootutils
@@ -26,18 +26,17 @@ import torch  # noqa: E402
 
 from cloudweaver.evaluate.common import IMG, local_device, rank_world  # noqa: E402
 from cloudweaver.evaluate.fills import fill_scenes  # noqa: E402
-from cloudweaver.evaluate.fm_3d_fill import load_row  # noqa: E402
-from cloudweaver.plotting.style import to_display  # noqa: E402
+from cloudweaver.model.curtain_probe import mean_volume  # noqa: E402
+from cloudweaver.plotting.style import bounds, to_display  # noqa: E402
 
 NAME = "iwc"
-FLOOR = -5.0                # log10 of the clear-sky floor, g m-3
 FOLDERS = {"nn": "random_nn", "tv_moore": "random_tv", "bilinear": "random_bilinear"}  # render.batch.SOURCES
 
 
 def to_iwc(norm):
     """Normalized [L, H, W] -> g m-3 float32, the clear-sky floor (and 0.001 decade above) -> 0."""
     d = to_display(norm.float().cpu().numpy(), NAME)
-    return np.where(d > FLOOR + 1e-3, 10.0 ** d, 0.0).astype(np.float32)
+    return np.where(d > bounds(NAME)[0] + 1e-3, 10.0 ** d, 0.0).astype(np.float32)
 
 
 def save(path, **arrays):
@@ -46,27 +45,31 @@ def save(path, **arrays):
     os.replace(tmp, path)   # a killed job never leaves a half-written scene
 
 
+def load_curtains(cache, row):
+    """A sweep's stored curtains of one row (`weave`'s `curtains/<row>.pt`)."""
+    return torch.load(cache / "curtains" / f"{row}.pt", weights_only=False)
+
+
 @torch.no_grad()
 def volumes(bigs, n, device):
-    """The volume after the first `n` curtains: [B, L, H, W] normalized, NaN holes, and hits [B, H, W]."""
+    """The volume after the first `n` stored curtains, painted as the sweep painted it (fp16
+    curtains: ~5e-4 stored) -> ([B, L, H, W] normalized, NaN holes; hits [B, H, W])."""
     B, L = len(bigs), bigs[0]["curtains"][0].shape[-1]
-    acc = torch.zeros(B, IMG * IMG, L, device=device)
-    hits = torch.zeros(B, IMG * IMG, device=device)
+    acc = torch.zeros(B, IMG, IMG, 1, L, device=device)
+    hits = torch.zeros(B, IMG, IMG, device=device)
     for b, big in enumerate(bigs):
         for k in range(n):
-            pix = (big["curtain_ys"][k].long() * IMG + big["curtain_xs"][k].long()).to(device)
-            vals = 2.0 * big["curtains"][k][:, 0].to(device).float() - 1.0
-            acc[b].index_put_((pix,), vals, accumulate=True)
-            hits[b].index_put_((pix,), torch.ones_like(pix, dtype=hits.dtype), accumulate=True)
-    h = hits.view(B, IMG, IMG)
-    vol = torch.where(h[..., None] > 0, acc.view(B, IMG, IMG, L) / h.clamp(min=1)[..., None],
-                      float("nan")).permute(0, 3, 1, 2)
-    return vol, h
+            ys = big["curtain_ys"][k].long().to(device)
+            xs = big["curtain_xs"][k].long().to(device)
+            vals = 2.0 * big["curtains"][k].to(device).float() - 1.0      # [A, 1, L] stored -> norm
+            acc[b].index_put_((ys, xs), vals, accumulate=True)
+            hits[b].index_put_((ys, xs), torch.ones_like(ys, dtype=hits.dtype), accumulate=True)
+    return mean_volume(acc, hits, 0), hits
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--cache_dir", type=Path, required=True, help="an evaluate_fm_3d.py --out_dir")
+    p.add_argument("--cache_dir", type=Path, required=True, help="a `cloudweaver weave` --out_dir")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--n_curtains", type=int, default=200)
     p.add_argument("--n_rows", type=int, default=10541, help="first N rows of the sweep's subset")
@@ -111,7 +114,7 @@ def main():
     t0 = time.time()
     for i in range(0, len(mine), args.batch_size):
         chunk = mine[i:i + args.batch_size]
-        bigs = [load_row(args.cache_dir, r)[0] for r in chunk]
+        bigs = [load_curtains(args.cache_dir, r) for r in chunk]
         vol, h = volumes(bigs, args.n_curtains, device)
         for f in args.fills:
             t1 = time.time()

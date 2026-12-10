@@ -9,6 +9,7 @@ from omegaconf import DictConfig, ListConfig
 from torchmetrics import MetricCollection
 
 from cloudweaver.model.network.sdpa_backend import enable_cudnn_sdp, sdpa_priority_ctx
+from cloudweaver.utils.seeding import derive_seed, seeded_draws
 
 
 def checkpoint_weights(state: dict, weights: str = "ema"):
@@ -234,10 +235,8 @@ class Module(LightningModule):
                  sync_dist=True, batch_size=batch["target"].size(0))
         return loss
 
-    # Seed layout (32 bits): eval_seed 8 | sample_id 20 | stream 4. Stream 3 is unused (kept so
-    # the other draws stay the same).
+    # the eval draws' streams: `derive_seed(eval_seed, sample_id, stream)`
     _STREAM_T, _STREAM_NOISE, _STREAM_GEN = 0, 1, 2
-    _SEED_BITS, _ID_BITS, _STREAM_BITS = 8, 20, 4
 
     def _eval_ids(self, batch):
         """The batch's `sample_id`s when eval draws are seeded, else None."""
@@ -249,20 +248,8 @@ class Module(LightningModule):
         """`fn(shape)` per sample -> [B, *shape], sample i seeded by (eval_seed, ids[i], stream) alone,
         so a draw does not depend on rank, batch or position.
         """
-        seed, ids = int(self.eval_seed), [int(i) for i in ids.tolist()]
-        if not 0 <= seed < 2 ** self._SEED_BITS:
-            raise ValueError(f"eval_seed must be in [0, {2 ** self._SEED_BITS}), got {seed}")
-        if not 0 <= stream < 2 ** self._STREAM_BITS:
-            raise ValueError(f"eval stream {stream} out of range")
-        if ids and not (0 <= min(ids) and max(ids) < 2 ** self._ID_BITS):
-            raise ValueError(f"sample_id must be in [0, {2 ** self._ID_BITS}), got "
-                             f"[{min(ids)}, {max(ids)}]")
-        base = (seed << (self._ID_BITS + self._STREAM_BITS)) + stream
-        out = []
-        for i in ids:
-            g = torch.Generator(device=device).manual_seed(base + (i << self._STREAM_BITS))
-            out.append(fn(tuple(shape), generator=g, device=device, dtype=dtype))
-        return torch.stack(out)
+        seeds = [derive_seed(self.eval_seed, i, stream) for i in ids.tolist()]
+        return seeded_draws(seeds, shape, device, dtype, fn)
 
     def on_validation_epoch_start(self):
         # swapped out at the end of on_validation_epoch_end, after the callbacks' hooks

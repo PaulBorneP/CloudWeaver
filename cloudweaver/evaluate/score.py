@@ -4,7 +4,7 @@
     cloudweaver score scene <3D cache.pt> --name 3D               # an `ensemble` cache
     cloudweaver score table O 3D [--kid_from 3D=3D_kid]           # -> cells.csv, pairs.csv, rank.csv
 
-A cache holds per scene the members [N, A, 1, Z] (`oracle`, `ensemble`; a sweep's arm with `--arm
+A cache holds per scene the members [N, A, 1, Z] (`oracle`, `ensemble`; a `weave` run's arm with `--arm
 fill:n`) and the target in the stored [0, 1] space (log10 IWC over 1e-5..10 g m-3).
 
 `scene` writes per scene, over every cell (clear sky included):
@@ -30,9 +30,9 @@ import numpy as np
 import pandas as pd
 import torch
 
-from cloudweaver.plotting.style import LEVEL_M, level_altitudes_km
+from cloudweaver.evaluate.common import norm_spec
+from cloudweaver.plotting.style import LEVEL_M, level_altitudes_km, to_physical
 
-LOG_LO, LOG_HI = math.log10(1e-5), math.log10(10.0)    # the stored space: log10 IWC over 1e-5..10 g m-3
 MG = 1e3                                               # g m-3 -> mg m-3
 CANVAS = 416                                           # cs_pad_length: wider than every curtain (max raw_W 404)
 CLOUD_THR = 0.002
@@ -43,7 +43,7 @@ RANK_SEED = 0
 
 def to_iwc(x01):
     """Stored [0, 1] -> IWC (g m-3)."""
-    return torch.pow(10.0, x01 * (LOG_HI - LOG_LO) + LOG_LO)
+    return to_physical(x01, "iwc", space="stored")
 
 
 def load_cache(path, arm=None, members=None):
@@ -51,7 +51,7 @@ def load_cache(path, arm=None, members=None):
     memory-mapped; `members` keeps the first N.
     """
     blob = torch.load(path, weights_only=False, mmap=True)
-    assert blob["normalization"]["iwc"] == {"type": "minmax_log", "lo": 1e-5, "hi": 10.0}, blob["normalization"]
+    assert blob["normalization"]["iwc"] == norm_spec("iwc"), blob["normalization"]
     ci = list(blob["channel_names"]).index("iwc")
     preds = blob["y_hat_profile_data_list"]
     if arm is not None:
@@ -165,37 +165,70 @@ def ratio(num, den, W, sqrt=False):
     return f(num.sum() / den.sum()).item(), {k: f((w.T @ num) / (w.T @ den)).cpu() for k, w in W.items()}
 
 
-def kernel(a, b):
-    """The KID kernel (a.b / d + 1)^3, in float64 from fp32 products (no TF32)."""
+# ── KID ─────────────────────────────────────────────────────────────────────
+# Unbiased MMD^2 with the cubic kernel k(a, b) = (a.b / d + 1)^3, from scene-aggregated kernel sums
+# S[a, b], self terms D[a] and item counts c[a], so the bootstrap resamples a scene's items together
+# (a curtain is one item per scene; a p-KID scene has crops^2 tiles). Under scene weights w:
+#
+#   MMD^2_w = (w'Sxx w - sum w^2 Dx) / ((w.c)^2 - w^2.c) + (same for y) - 2 w'Sxy w / (w.c)^2
+#
+def scene_sums(fa, ga, fb, gb, n_scene, block=8192, sym=False):
+    """S [n_scene, n_scene] (fp64) of kernel sums between tiles fa (scene ids ga, sorted) and fb (gb),
+    block by block; `sym`: fa is fb, upper blocks only.
+    """
     torch.backends.cuda.matmul.allow_tf32 = False
-    out = torch.empty(len(a), len(b), dtype=torch.float64, device=DEV)
-    B = b.to(DEV, torch.float32)
-    for i in range(0, len(a), 8192):
-        out[i:i + 8192] = (a[i:i + 8192].to(DEV, torch.float32) @ B.T / a.shape[1] + 1).pow_(3).double()
-    return out
+    d = fa.shape[1]
+    S = torch.zeros(n_scene, n_scene, dtype=torch.float64, device=DEV)
+    for i in range(0, len(fa), block):
+        A = fa[i:i + block].to(DEV, torch.float32)
+        gA = ga[i:i + block].to(DEV)
+        lo, hi = int(gA[0]), int(gA[-1]) + 1                 # rows of a block: a contiguous scene range
+        for j in range(i if sym else 0, len(fb), block):
+            B = fb[j:j + block].to(DEV, torch.float32)
+            gB = gb[j:j + block].to(DEV)
+            K = (A @ B.T / d + 1).pow_(3).double()
+            R = torch.zeros(hi - lo, len(B), dtype=torch.float64, device=DEV).index_add_(0, gA - lo, K)
+            S[lo:hi].index_add_(1, gB, R)
+            if sym and j != i:
+                S[:, lo:hi].index_add_(0, gB, R.T)
+    return S
 
 
-def mmd_w(Sxx, Syy, Sxy, W):
-    """Unbiased MMD^2 under scene weights W [n, B] -> [B] (a scene's bootstrap copies never pair)."""
+def self_terms(f, g, n_scene):
+    f = f.to(DEV, torch.float32)
+    k = ((f * f).sum(1) / f.shape[1] + 1).double() ** 3
+    return torch.zeros(n_scene, dtype=torch.float64, device=DEV).index_add_(0, g.to(DEV), k)
+
+
+def mmd_w(Sxx, Syy, Sxy, Dx, Dy, c, W):
+    """Unbiased MMD^2 under scene weights W [n_scene, B] -> [B] (c: tiles per scene, both sides)."""
     def quad(S, U):
         return ((S @ U) * U).sum(0)
-    Dx, Dy = Sxx.diagonal()[:, None], Syy.diagonal()[:, None]
-    w1, w2 = W.sum(0), (W * W).sum(0)
-    xx = (quad(Sxx, W) - (W * W * Dx).sum(0)) / (w1 ** 2 - w2)
-    yy = (quad(Syy, W) - (W * W * Dy).sum(0)) / (w1 ** 2 - w2)
-    return xx + yy - 2 * quad(Sxy, W) / (w1 * w1)
+    wc, w2c = (W * c[:, None]).sum(0), (W * W * c[:, None]).sum(0)
+    xx = (quad(Sxx, W) - (W * W * Dx[:, None]).sum(0)) / (wc ** 2 - w2c)
+    yy = (quad(Syy, W) - (W * W * Dy[:, None]).sum(0)) / (wc ** 2 - w2c)
+    return xx + yy - 2 * quad(Sxy, W) / (wc * wc)
+
+
+def grouped_kid(X, Y, g, n_scene, W):
+    """KID x 1000 of tiles X vs Y (same scenes, scene ids g sorted) on the full set and under each weight
+    matrix of W {name: [n_scene, B]} (in chunks of 250 draws)."""
+    Sxx, Syy = scene_sums(X, g, X, g, n_scene, sym=True), scene_sums(Y, g, Y, g, n_scene, sym=True)
+    Sxy = scene_sums(X, g, Y, g, n_scene)
+    Dx, Dy = self_terms(X, g, n_scene), self_terms(Y, g, n_scene)
+    c = torch.bincount(g.to(DEV), minlength=n_scene).double()
+    kid = lambda w: 1e3 * torch.cat([mmd_w(Sxx, Syy, Sxy, Dx, Dy, c, w[:, j:j + 250])  # noqa: E731
+                                     for j in range(0, w.shape[1], 250)]).cpu()
+    ones = torch.ones(n_scene, 1, dtype=torch.float64, device=DEV)
+    return kid(ones).item(), {k: kid(w) for k, w in W.items()}
 
 
 def kid(f_real, f_fake, W):
-    """KID x 1000 on the full set and under every weight column (in chunks of 250 draws)."""
-    S = (kernel(f_real, f_real), kernel(f_fake, f_fake), kernel(f_real, f_fake))
-    ones = torch.ones(len(f_real), 1, dtype=torch.float64, device=DEV)
-    full = 1e3 * mmd_w(*S, ones).item()
-    boot = {k: 1e3 * torch.cat([mmd_w(*S, w[:, j:j + 250]) for j in range(0, w.shape[1], 250)]).cpu()
-            for k, w in W.items()}
-    del S
+    """The curtain KID: `grouped_kid` with one item per scene."""
+    n = len(f_real)
+    out = grouped_kid(f_real, f_fake, torch.arange(n), n, W)
     torch.cuda.empty_cache()
-    return full, boot
+    return out
 
 
 def table(names, in_dir, out_dir, boot=2000, kid_from=()):
@@ -285,7 +318,7 @@ def main():
     s.add_argument("cache")
     s.add_argument("--name", required=True)
     s.add_argument("--members", type=int, default=None, help="the first N draws (default: all)")
-    s.add_argument("--arm", default=None, help="<fill>:<n curtains> of an evaluate_fm_3d.py cache, e.g. nn:200")
+    s.add_argument("--arm", default=None, help="<fill>:<n curtains> of a `weave` cache, e.g. nn:200")
     s.add_argument("--cloud_thr", type=float, default=CLOUD_THR, help="geometry: stored-space cloud threshold")
     s.add_argument("--no_kid", action="store_true", help="no Inception features")
     s.add_argument("--out_dir", default="eval/scores")

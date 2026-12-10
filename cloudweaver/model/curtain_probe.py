@@ -56,6 +56,13 @@ def context_from_volume(ys, xs, acc, hits, n_cols):
     return known, kmask, int(j.numel())
 
 
+def mean_volume(acc, hits, ch):
+    """Running sums `acc` [B, H, W, n_gen, L] / `hits` [B, H, W] -> channel `ch`'s mean volume
+    [B, L, H, W], NaN where no curtain passed."""
+    return torch.where(hits[..., None] > 0, acc[..., ch, :] / hits.clamp(min=1)[..., None],
+                       float("nan")).permute(0, 3, 1, 2)
+
+
 def _progress(msg, end=False):
     # \r only redraws on a terminal: one line per update in a log
     if sys.stdout.isatty():
@@ -402,9 +409,7 @@ class CurtainProbe:
                 n_ctx.append(seen.sum(1))
 
                 if s + 1 in snapshot_at and on_snapshot is not None:
-                    vol = torch.where(hits[..., None] > 0, acc[..., ch, :] / hits.clamp(min=1)[..., None],
-                                      float("nan")).permute(0, 3, 1, 2)   # [B, L, H, W]
-                    on_snapshot(s + 1, vol, hits)
+                    on_snapshot(s + 1, mean_volume(acc, hits, ch), hits)
                 if s % 25 == 0:
                     _progress(f"batch of {B}: curtain {s}/{S} | mean ctx "
                               f"{float(n_ctx[-1].float().mean()):5.1f} cols | "

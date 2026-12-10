@@ -10,10 +10,7 @@ torch-fidelity's Inception (2048-d) -> <feat>/<key>_c<crops>.pt.
 
 table: KID x 1000 of each source's tiles against the observed tiles (unbiased MMD^2, cubic
 kernel), with SEs from 2000 bootstrap draws over test days and over scenes, a scene's tiles
-resampled together. It needs only scene-aggregated kernel sums S[a, b], self terms D[a] and tile
-counts c[a]; under scene weights w:
-
-    MMD^2_w = (w'Sxx w - sum w^2 Dx) / ((w.c)^2 - w^2.c) + (same for y) - 2 w'Sxy w / (w.c)^2
+resampled together: `score.grouped_kid`, the curtain KID's code with crops^2 tiles per scene.
 """
 import argparse
 from pathlib import Path
@@ -22,7 +19,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from cloudweaver.evaluate.score import boot_weights
+from cloudweaver.evaluate.score import boot_weights, grouped_kid
 from cloudweaver.plotting.scene import WV_RANGE_K
 from cloudweaver.render.batch import SOURCES
 from cloudweaver.render.geometry import fdl_dir
@@ -76,58 +73,6 @@ def features(renders, feat, crops=(8,), sources=tuple(SOURCES)):
                 print(f"{n + 1} scenes", flush=True)
     for (k, c), v in acc.items():
         torch.save(torch.cat(v), feat / f"{k}_c{c}.pt")
-
-
-# ── scene-grouped KID ───────────────────────────────────────────────────────
-def scene_sums(fa, ga, fb, gb, n_scene, block=8192, sym=False):
-    """S [n_scene, n_scene] (fp64) of kernel sums between tiles fa (scene ids ga, sorted) and fb (gb),
-    block by block; `sym`: fa is fb, upper blocks only.
-    """
-    torch.backends.cuda.matmul.allow_tf32 = False
-    d = fa.shape[1]
-    S = torch.zeros(n_scene, n_scene, dtype=torch.float64, device=DEV)
-    for i in range(0, len(fa), block):
-        A = fa[i:i + block].to(DEV, torch.float32)
-        gA = ga[i:i + block].to(DEV)
-        lo, hi = int(gA[0]), int(gA[-1]) + 1                 # rows of a block: a contiguous scene range
-        for j in range(i if sym else 0, len(fb), block):
-            B = fb[j:j + block].to(DEV, torch.float32)
-            gB = gb[j:j + block].to(DEV)
-            K = (A @ B.T / d + 1).pow_(3).double()
-            R = torch.zeros(hi - lo, len(B), dtype=torch.float64, device=DEV).index_add_(0, gA - lo, K)
-            S[lo:hi].index_add_(1, gB, R)
-            if sym and j != i:
-                S[:, lo:hi].index_add_(0, gB, R.T)
-    return S
-
-
-def self_terms(f, g, n_scene):
-    f = f.to(DEV, torch.float32)
-    k = ((f * f).sum(1) / f.shape[1] + 1).double() ** 3
-    return torch.zeros(n_scene, dtype=torch.float64, device=DEV).index_add_(0, g.to(DEV), k)
-
-
-def mmd_w(Sxx, Syy, Sxy, Dx, Dy, c, W):
-    """Unbiased MMD^2 under scene weights W [n_scene, B] -> [B] (c: tiles per scene, both sides)."""
-    def quad(S, U):
-        return ((S @ U) * U).sum(0)
-    wc, w2c = (W * c[:, None]).sum(0), (W * W * c[:, None]).sum(0)
-    xx = (quad(Sxx, W) - (W * W * Dx[:, None]).sum(0)) / (wc ** 2 - w2c)
-    yy = (quad(Syy, W) - (W * W * Dy[:, None]).sum(0)) / (wc ** 2 - w2c)
-    return xx + yy - 2 * quad(Sxy, W) / (wc * wc)
-
-
-def grouped_kid(X, Y, g, n_scene, W):
-    """KID x 1000 of tiles X vs Y (same scenes, scene ids g sorted) on the full set and under each weight
-    matrix of W {name: [n_scene, B]} (in chunks of 250 draws)."""
-    Sxx, Syy = scene_sums(X, g, X, g, n_scene, sym=True), scene_sums(Y, g, Y, g, n_scene, sym=True)
-    Sxy = scene_sums(X, g, Y, g, n_scene)
-    Dx, Dy = self_terms(X, g, n_scene), self_terms(Y, g, n_scene)
-    c = torch.bincount(g.to(DEV), minlength=n_scene).double()
-    kid = lambda w: 1e3 * torch.cat([mmd_w(Sxx, Syy, Sxy, Dx, Dy, c, w[:, j:j + 250])  # noqa: E731
-                                     for j in range(0, w.shape[1], 250)]).cpu()
-    ones = torch.ones(n_scene, 1, dtype=torch.float64, device=DEV)
-    return kid(ones).item(), {k: kid(w) for k, w in W.items()}
 
 
 def scene_days(ids, base=None):

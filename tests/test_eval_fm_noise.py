@@ -1,10 +1,13 @@
 """evaluate_fdl_fm.py seeds each initial noise by (seed, sample_id, member) alone, so the
 speed knobs `--hardware` sets (scenes per batch, members per denoiser call) and the rank
 count do not change the draws. In fp32 on CPU the curtains match too; on GPU in bf16 they
-agree up to kernel rounding."""
+agree up to kernel rounding. weave's oracle arm draws member m of a scene as the `oracle`
+command does."""
 import torch
 
 from cloudweaver.evaluate.common import member_noise, sample_batch
+from cloudweaver.evaluate.weave import batch_seeds, oracle
+from cloudweaver.utils.seeding import derive_seed
 
 from conftest import tiny_module
 
@@ -66,3 +69,27 @@ def test_sample_batch_padding_returns_the_real_scenes_unchanged():
     padded = sample_batch(model, full, pad_to=8, **kw)
     assert padded.shape[:2] == (2, 3)
     torch.testing.assert_close(padded, sample_batch(model, full, **kw))
+
+
+def test_sweep_row_seeds_are_the_oracle_member_seeds():
+    """Row s * M + m of a sweep batch (scene s, member m) gets derive_seed(seed, id_s, m), the
+    seed of member m in `member_noise`."""
+    ids, M = [7, 3, 11], 4
+    seeds = batch_seeds(5, ids, M)
+    assert seeds == [derive_seed(5, i, m) for i in ids for m in range(M)]
+    z = member_noise(torch.tensor(ids), range(M), SHAPE, 5, "cpu").view(M, len(ids), *SHAPE)
+    for s, i in enumerate(ids):
+        for m in range(M):
+            g = torch.Generator().manual_seed(seeds[s * M + m])
+            assert torch.equal(torch.randn(SHAPE, generator=g), z[m, s])
+
+
+@torch.no_grad()
+def test_sweep_oracle_is_the_oracle_command():
+    torch.manual_seed(0)
+    model, ids, M = _module(), [7, 3, 11], 2
+    ref = sample_batch(model, _batch(ids), n_ensemble=M, member_chunk=M, seed=0,
+                       autocast_ctx=torch.no_grad())                       # [M, S, ...]
+    rep = {k: v if v is None else v.repeat_interleave(M, 0) for k, v in _batch(ids).items()}
+    got = oracle(model, rep, M, 0, torch.no_grad())                         # [S * M, ...]
+    torch.testing.assert_close(got.view(len(ids), M, *SHAPE), ref.transpose(0, 1))

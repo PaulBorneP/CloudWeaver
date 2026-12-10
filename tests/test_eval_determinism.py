@@ -78,12 +78,11 @@ def test_eval_seed_none_falls_back_to_global_rng():
     assert not torch.equal(a, b)
 
 
-def test_seed_fields_are_range_checked():
-    """The 32-bit packing must reject values that would spill into a neighbour field."""
+def test_seed_keys_are_unbounded_but_non_negative():
+    """derive_seed hashes the keys: large ones are fine (no field to spill into), negative ones
+    are rejected."""
     model = _module()
-    with pytest.raises(ValueError, match="sample_id"):
-        model._eval_draw(torch.randn, torch.tensor([2 ** 20]), 1, (L,), "cpu")
-    with pytest.raises(ValueError, match="stream"):
-        model._eval_draw(torch.randn, torch.tensor([0]), 16, (L,), "cpu")
-    with pytest.raises(ValueError, match="eval_seed"):
-        _module(eval_seed=256)._eval_draw(torch.randn, torch.tensor([0]), 1, (L,), "cpu")
+    big = model._eval_draw(torch.randn, torch.tensor([2 ** 40]), 1, (L,), "cpu")
+    assert not torch.equal(big, model._eval_draw(torch.randn, torch.tensor([0]), 1, (L,), "cpu"))
+    with pytest.raises(ValueError, match="non-negative"):
+        model._eval_draw(torch.randn, torch.tensor([-1]), 1, (L,), "cpu")

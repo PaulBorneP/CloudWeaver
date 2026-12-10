@@ -2,7 +2,7 @@
 
 Ranks (Slurm tasks or RANK / WORLD_SIZE) never communicate: each takes a contiguous shard of the
 split, writes its own file (`shard_path`), and `merge_shards` combines them. Every initial noise
-is seeded by (seed, sample_id, member), so batching, ranks and GPU never change a draw.
+is seeded by (seed, sample_id, member) (`member_seeds`), so batching and ranks never change a draw.
 Caches hold profiles [A, C, Z] in the [0, 1] stored space (`to_stored`).
 """
 import os
@@ -18,6 +18,7 @@ from torch.utils.data import DataLoader
 from cloudweaver.data.collate import channel_names_collate
 from cloudweaver.data.constants import CS_VARS
 from cloudweaver.data.transforms import TransformsWrapper
+from cloudweaver.utils.seeding import derive_seed, seeded_draws
 
 root = pyrootutils.find_root(search_from=__file__, indicator=[".git", ".env"])
 
@@ -160,28 +161,18 @@ def build_loader(cfg, split, batch_size, num_workers=0, max_samples=None, rank=0
 
 
 # ------------------------------------------------------------------------------- sampling
-_ID_BITS, _MEMBER_BITS = 20, 8
+def member_seeds(seed, sample_ids, members):
+    """`derive_seed(seed, sample_id, member)` for every (member, sample), member-major."""
+    return [derive_seed(seed, i, k) for k in members for i in sample_ids]
 
 
 def member_noise(sample_ids, members, shape, seed, device):
     """Unit initial noise [len(members) * B, *shape], member-major, one generator per
-    (seed, sample_id, member); `seed < 0` uses the global RNG.
+    (seed, sample_id, member) (`member_seeds`); `seed < 0` uses the global RNG.
     """
-    B = len(sample_ids)
     if seed < 0:
-        return torch.randn(len(members) * B, *shape, device=device)
-    ids = [int(i) for i in sample_ids.tolist()]
-    if not (0 <= min(ids) and max(ids) < 2 ** _ID_BITS and max(members) < 2 ** _MEMBER_BITS
-            and seed < 2 ** (63 - _ID_BITS - _MEMBER_BITS)):
-        raise ValueError(f"seed {seed} / sample_id <= {max(ids)} / member <= {max(members)} "
-                         "overflow the per-draw seed layout")
-    out = []
-    for k in members:
-        for i in ids:
-            g = torch.Generator(device=device).manual_seed(
-                (((seed << _ID_BITS) | i) << _MEMBER_BITS) | k)
-            out.append(torch.randn(shape, generator=g, device=device))
-    return torch.stack(out)
+        return torch.randn(len(members) * len(sample_ids), *shape, device=device)
+    return seeded_draws(member_seeds(seed, sample_ids.tolist(), members), shape, device)
 
 
 def pad_batch(batch, size):

@@ -189,7 +189,7 @@ def main():
     rank, _ = rank_world()
     device = local_device(args.device, rank)
     hw_name, hw = load_hardware(args.hardware, device)
-    # before any GPU op: DISABLE_ADDMM_CUDA_LT is read at the first addmm
+    # before any GPU op
     from cloudweaver.train import apply_backends
     apply_backends(hw.get("backends") or {})
     hw_eval = hw.get("evaluate") or {}

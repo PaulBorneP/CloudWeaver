@@ -54,13 +54,14 @@ from cloudweaver.data.full_disk import (IR108, MAX_SATZ, RGB_REFL, SATZ, SUNZ, T
                                 tile_sample, tile_waves)
 from cloudweaver.evaluate.common import load_hardware, load_model  # noqa: E402
 from cloudweaver.evaluate.common import build_dataset  # noqa: E402
-from cloudweaver.evaluate.evaluate_fm_3d import real_track  # noqa: E402
+from cloudweaver.evaluate.weave import real_track  # noqa: E402
 from cloudweaver.plotting.topview import cloud_heights, log_field, water_path  # noqa: E402
 from cloudweaver.model.curtain_probe import CurtainProbe  # noqa: E402
-from cloudweaver.plotting.style import (CMAP, LEVEL_M, bounds, label,  # noqa: E402
+from cloudweaver.plotting.style import (CMAP, LEVEL_M, bounds,  # noqa: E402
                                 level_altitudes_km, to_display)
 from cloudweaver.plotting.curtain import add_colorbar
 from cloudweaver.plotting.scene import NR_NORM, scene_rgb  # noqa: E402
+from cloudweaver.utils.seeding import derive_seed  # noqa: E402
 
 DEFAULT_SLOT = "MSG4-SEVI-MSG15-0100-NA-20181130124242.828000000Z-NA"  # the paper's full-disk figure
 IMAGE_TRANSFORMS = ("NormalizeImage", "AddTimeChannels", "FillNaN")
@@ -128,11 +129,6 @@ def parse_args():
     p.add_argument("--finalize-only", action="store_true", help="only redo the products")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     return p.parse_args()
-
-
-def tile_seed(seed, row0, col0):
-    """One integer per (run seed, tile position): its curtains and its sweep noise."""
-    return int(np.random.SeedSequence([int(seed), int(row0), int(col0)]).generate_state(1)[0])
 
 
 def image_transforms(cfg):
@@ -321,7 +317,8 @@ def solve(args, model, cfg, src, slot, window, tiles, out_dir, meta):
             else:
                 state = {"acc": torch.zeros(len(chunk), TILE, TILE, n_gen, L, device=dev),
                          "hits": torch.zeros(len(chunk), TILE, TILE, device=dev)}
-            seeds = [tile_seed(args.seed, row, col) for _, _, row, col in chunk]
+            # one integer per (run seed, tile position): its curtains and its sweep noise
+            seeds = [derive_seed(args.seed, row, col) for _, _, row, col in chunk]
             cond_feat = None
             if args.cond_stride:
                 cond_feat = torch.stack([cond_num[:, y:y + TILE, x:x + TILE]

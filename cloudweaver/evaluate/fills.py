@@ -1,7 +1,7 @@
 """Filling a curtain-sweep volume: the voxels no curtain crossed, from the ones it did.
 
 The holes are whole columns. `fill_scenes` fills a batch of scenes (normalized space) with
-`nn` (3D nearest neighbour: the method), `tv_iso` / `tv_moore` (TV-L1 with isotropic or graph
+`nn` (3D nearest neighbour, `nn_fill`: the method), `tv_iso` / `tv_moore` (TV-L1 with isotropic or graph
 TV, `cloudweaver/utils/`), or `bilinear` (per level, on the Delaunay triangulation).
 """
 import numpy as np
@@ -11,31 +11,9 @@ from cloudweaver.plotting.style import bounds, from_display, to_display
 from cloudweaver.utils import graph_tv as gtv
 from cloudweaver.utils.tv_inpaint import tv_l1_inpaint_3d
 
-FILLS = ("nn", "tv_iso", "tv_vonneumann", "tv_moore")
 BATCHED_FILLS = ("tv_iso", "tv_moore", "nn", "bilinear")  # fill_scenes'
 
 
-def nn_inpaint_volume(vol, obs):
-    """3D nearest-neighbour fill of a volume's NaN holes -> [L, H, W] float32.
-
-    vol [L, H, W], NaN where unobserved; obs [H, W], True = observed. Values are copied, never
-    combined; observed voxels come back unchanged.
-    """
-    vol = np.asarray(vol, dtype=np.float32)
-    if not obs.any():                         # nothing to copy from
-        return vol.copy()
-    from scipy.ndimage import distance_transform_edt
-
-    _, (iz, iy, ix) = distance_transform_edt(~np.broadcast_to(obs, vol.shape),
-                                             return_indices=True)
-    return vol[iz, iy, ix]
-
-
-def fill_label(fill, lambda_l1):
-    return "3D NN fill" if fill == "nn" else f"{fill} λ={lambda_l1:g}"
-
-
-# --------------------------------------------------------------- batches of scenes
 def tv_fill(vol, hits, name, args):
     """Batched `inpaint_volume`: [B, L, H, W] normalized, NaN holes -> filled. Chunks of `--tv_batch`
     share one solve (and its stopping test: `--tv_batch 1` is the exact per-scene fill).
@@ -86,8 +64,10 @@ def moore_fill(vol, hits, name, args, diag=None):
 
 
 def nn_fill(vol, hits):
-    """Batched 3D nearest-neighbour fill: a 2D distance transform of the column mask plus a gather
-    (the holes are whole columns, so this equals the 3D fill up to ties).
+    """Batched 3D nearest-neighbour fill [B, L, H, W]: a 2D distance transform of the column mask
+    plus a gather. The holes are whole columns, so the nearest observed voxel is at the same
+    level of the nearest observed column: this is the 3D fill, ties included (scipy's 3D
+    transform finds every column all-observed or all-empty and breaks ties as the 2D one).
     """
     from scipy.ndimage import distance_transform_edt
     obs = (hits > 0).cpu().numpy()
