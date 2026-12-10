@@ -23,7 +23,7 @@
 <text x="358" y="119" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#6e7781">→ eval/oracle.pt</text>
 <rect x="340" y="168" width="270" height="108" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
 <rect x="340" y="168" width="5" height="108" fill="#205ea6"/>
-<text x="358" y="196" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#205ea6">sweep3d</text>
+<text x="358" y="196" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#205ea6">weave</text>
 <text x="358" y="220" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#1f2328">a 3D volume: 200 curtains + NN</text>
 <text x="358" y="239" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#1f2328">fill, read on the real track</text>
 <text x="358" y="263" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#6e7781">→ seedN/fm_3d.pt, seeds 0-9</text>
@@ -45,7 +45,7 @@
 <rect x="340" y="316" width="5" height="108" fill="#0e8a7e"/>
 <text x="358" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#0e8a7e">volumes</text>
 <text x="358" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#1f2328">filled 3D ice water content</text>
-<text x="358" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#1f2328">of a sweep, per scene</text>
+<text x="358" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#1f2328">of a weave run, per scene</text>
 <text x="358" y="411" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#6e7781">→ volumes/&lt;row&gt;.npz</text>
 <rect x="680" y="316" width="270" height="108" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
 <rect x="680" y="316" width="5" height="108" fill="#0e8a7e"/>

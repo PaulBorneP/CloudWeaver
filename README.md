@@ -35,10 +35,11 @@ Loïc Landrieu<sup>1</sup>
 
 ## Highlights
 
-- **Samples 3D ice clouds from one Meteosat image.** From a single 256 × 256 px SEVIRI image
-  (15 bands), CloudWeaver draws the 3D ice water content above it, on 80 levels from 0 to 19 km.
-  Each noise draw is a different sharp cloud consistent with the image, where a deterministic
-  model returns one smooth average: as accurate, and 5–8× closer to real clouds in KID.
+- **3D ice clouds from a single geostationary image.** From one SEVIRI image covering about
+  768 × 768 km, CloudWeaver reconstructs the corresponding 3D cloud ice water content, up to 19 km
+  altitude. The problem is ambiguous: many different 3D clouds look the same from above. Where a
+  deterministic model returns one smooth average of them, CloudWeaver samples from the
+  distribution of 3D clouds consistent with the image, each draw a different, sharp, plausible cloud.
 - **Trained without any 3D ground truth.** Radar and lidar only observe 1-pixel-wide vertical
   curtains. CloudWeaver learns a conditional flow-matching model of curtains at arbitrary
   positions and orientations, supervised by these observed curtains. At inference it assembles a
@@ -63,7 +64,7 @@ The released weights (EMA, 249 MB) come from the Hugging Face hub on first use, 
 <summary><b>More install options</b></summary>
 
 ```bash
-uv sync --extra fulldisk     # + a SEVIRI full disk from EUMETSAT's Data Store (eumdac, satpy)
+uv sync --extra fulldisk     # + a SEVIRI full disk from EUMETSAT's Data Store (eumdac, satpy, pyproj)
 uv sync --extra render       # + the 6.2 µm renders (also needs an RTTOV 13.2 build, below)
 python scripts/download_dataset.py         # the full FDL MSG split -> DATA/FDL/finetune/msg
 python scripts/build_fdl_shards.py ...     # optional: ~360 tar shards instead of ~545k files
@@ -81,7 +82,7 @@ Every step is a subcommand of one CLI, `cloudweaver <step>` (`--help` on each).
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/pipeline_dark.svg">
-  <img src="assets/pipeline_light.svg" alt="Pipeline: the FDL test scenes go to oracle (curtains on the real track) and to sweep3d (a 3D volume per seed); ensemble combines the 10 seeds; score makes the paper's tables from both. Separately, volumes, render and pkid give the 6.2 µm render score." width="100%">
+  <img src="assets/pipeline_light.svg" alt="Pipeline: the FDL test scenes go to oracle (curtains on the real track) and to weave (a 3D volume per seed); ensemble combines the 10 seeds; score makes the paper's tables from both. Separately, volumes, render and pkid give the 6.2 µm render score." width="100%">
 </picture>
 </p>
 
@@ -90,8 +91,8 @@ Every step is a subcommand of one CLI, `cloudweaver <step>` (`--help` on each).
 cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt
 
 # (3D): one full volume per scene and seed, read back on the track; run seeds 0-9
-cloudweaver sweep3d --no_curtains --seed 0 --out_dir eval/sweep3d/seed0
-cloudweaver ensemble --arm nn:200 --out eval/3d.pt eval/sweep3d/seed*/fm_3d.pt
+cloudweaver weave --no_curtains --seed 0 --out_dir eval/weave/seed0
+cloudweaver ensemble --arm nn:200 --out eval/3d.pt eval/weave/seed*/fm_3d.pt
 
 # the paper's tables: per-scene scores, then the tables with bootstrap SEs
 cloudweaver score scene eval/oracle.pt --name O --members 10
@@ -107,7 +108,7 @@ A whole SEVIRI disk, tile by tile, each tile inpainted from its solved neighbour
 `python scripts/fdl_full_disk.py`, then `cloudweaver full-disk --whole-disk`.
 
 <details>
-<summary><b>Ablations</b> (flags of <code>sweep3d</code>)</summary>
+<summary><b>Ablations</b> (flags of <code>weave</code>)</summary>
 
 | Row | Flags |
 |---|---|
@@ -116,16 +117,17 @@ A whole SEVIRI disk, tile by tile, each tile inpainted from its solved neighbour
 | Random + I | `--curtain_sampler uniform --independent` |
 | Parallel + I | `--curtain_sampler parallel --independent --n_curtains 256` |
 | Criss-cross + S | `--curtain_sampler crisscross --n_curtains 512` |
-| Member oracle | `--members 10 --out_dir eval/sweep3d/m10`: 10 members per scene in one sweep, the oracle arm stored with them |
+| Member oracle | `--members 10 --out_dir eval/weave/m10`: 10 members per scene in one run, the oracle arm stored with them |
 
 </details>
 
 <details>
 <summary><b>Seeding and determinism</b></summary>
 
-Each scene's noise is seeded by `(seed, sample_id[, member])`, so a scene's draw doesn't depend
-on batching, rank count or subset. With `--hardware deterministic`, a rerun on the same GPU is
-bitwise identical.
+Member m of a scene is seeded by `(seed, sample_id, m)` (its noise, and in `weave` its
+curtains), so a draw doesn't depend on batching, rank count or subset, and `weave`'s oracle arm
+is `oracle`'s member m. With `--hardware deterministic`, a rerun on the same GPU is bitwise
+identical; another GPU model or torch version can draw other noise from the same seed.
 
 </details>
 
@@ -136,7 +138,7 @@ clear-sky atmosphere, Baran-2018 ice optics, along SEVIRI's slant line of sight)
 the observed image with p-KID, a KID on 32 px tiles: the ablation's "Render" column.
 
 ```bash
-cloudweaver volumes --cache_dir <sweep> --out eval/volumes                   # IWC volumes
+cloudweaver volumes --cache_dir eval/weave/seed0 --out eval/volumes           # IWC volumes
 cloudweaver render --stage era5   --vol-dir eval/volumes                     # needs internet
 cloudweaver render --stage render --vol-dir eval/volumes --out eval/renders  # CPU
 cloudweaver pkid features --renders eval/renders --feat eval/pkid            # 1 GPU
