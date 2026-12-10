@@ -3,6 +3,7 @@
     cloudweaver score scene <cache.pt> --name O --members 10      # per-scene sums + features (1 GPU)
     cloudweaver score scene <3D cache.pt> --name 3D               # an `ensemble` cache
     cloudweaver score table O 3D [--kid_from 3D=3D_kid]           # -> cells.csv, pairs.csv, rank.csv
+    cloudweaver score pkid {features,table} ...                   # the renders' p-KID (render/pkid.py)
 
 A cache holds per scene the members [N, A, 1, Z] (`oracle`, `ensemble`; a `weave` run's arm with `--arm
 fill:n`) and the target in the stored [0, 1] space (log10 IWC over 1e-5..10 g m-3).
@@ -21,9 +22,13 @@ fill:n`) and the target in the stored [0, 1] space (log10 IWC over 1e-5..10 g m-
 `table` pools the scenes: RMSE, CRPS, MAE, MAE of the median (mg m-3), KID x 1000 (unbiased MMD^2,
 cubic kernel), IoU (%), geometry MAEs (km), and the rank histogram. SEs: 2000 bootstrap draws over
 test days (`day`, the paper's) and over scenes (`iid`); model differences on the same draws.
+
+`pkid` scores the 6.2 um renders of the volumes against the observed band (the ablation's "Render"
+column), with the same KID on 32 px tiles: `cloudweaver score pkid --help`.
 """
 import argparse
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -312,6 +317,10 @@ def table(names, in_dir, out_dir, boot=2000, kid_from=()):
 
 
 def main():
+    if sys.argv[1:2] == ["pkid"]:                     # imported here: it loads the render stack (pyproj)
+        from cloudweaver.render import pkid
+        sys.argv = [f"{sys.argv[0]} pkid", *sys.argv[2:]]
+        return pkid.main()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="stage", required=True)
     s = sub.add_parser("scene", help="per-scene sums and features of one cache")
@@ -328,6 +337,8 @@ def main():
     t.add_argument("--boot", type=int, default=2000)
     t.add_argument("--in_dir", default="eval/scores")
     t.add_argument("--out_dir", default="eval/scores")
+    sub.add_parser("pkid", add_help=False,
+                   help="p-KID of the 6.2 um renders (the ablation's Render column): pkid {features,table}")
     a = p.parse_args()
     if a.stage == "scene":
         scene(a.cache, a.name, a.out_dir, a.members, a.arm, a.cloud_thr, not a.no_kid)

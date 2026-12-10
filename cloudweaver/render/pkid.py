@@ -1,8 +1,8 @@
 """p-KID: KID of the 6.2 um renders against the observed band, on 32 px tiles (the ablation's
 "Render" column).
 
-    cloudweaver pkid features --renders <render --out> --feat <dir>     # 1 GPU
-    cloudweaver pkid table --feat <dir>
+    cloudweaver score pkid features --renders <render --out> --feat <dir>     # 1 GPU
+    cloudweaver score pkid table --feat <dir>
 
 features: for every scene carrying `obs` and all `ren_<source>`, each 256 px image cut into
 crops x crops tiles, drawn in the figures' grey scale (`WV_RANGE_K`, cold = white) and encoded by

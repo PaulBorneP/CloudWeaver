@@ -3,11 +3,11 @@
     oracle     (O): curtains generated on the real overpass       evaluate/evaluate_fdl_fm.py
     weave      (3D): curtains woven into a volume + fill          evaluate/weave.py
     ensemble   single-seed weave runs -> one multi-member cache   evaluate/ensemble_seeds.py
-    score      per-scene scores, then the tables                  evaluate/score.py
+    score      per-scene scores, then the tables; `score pkid`:   evaluate/score.py
+               the renders' p-KID                                 render/pkid.py
     full-disk  a whole SEVIRI disk, tiled                         evaluate/fm_full_disk.py
     volumes    filled 3D IWC volumes of a weave run               evaluate/fm_3d_fill_volumes.py
     render     6.2 um RTTOV renders of the volumes                render/batch.py
-    pkid       p-KID of the renders                               render/pkid.py
 """
 import importlib
 import sys
@@ -22,7 +22,7 @@ COMMANDS = {
     "full-disk": "cloudweaver.evaluate.fm_full_disk",
     "volumes": "cloudweaver.evaluate.fm_3d_fill_volumes",
     "render": "cloudweaver.render.batch",
-    "pkid": "cloudweaver.render.pkid",
+    "pkid": "cloudweaver.render.pkid",                 # = `score pkid`, kept working
 }
 
 

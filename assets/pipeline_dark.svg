@@ -55,8 +55,8 @@
 <text x="698" y="411" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="12.5" fill="#7d8590">→ renders/&lt;id&gt;.npz</text>
 <rect x="1000" y="316" width="270" height="108" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
 <rect x="1000" y="316" width="5" height="108" fill="#a983f0"/>
-<text x="1018" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#a983f0">pkid</text>
-<text x="1018" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">KID against the observed</text>
-<text x="1018" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">6.2 µm band: the ablation&#x27;s</text>
-<text x="1018" y="406" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">&quot;Render&quot; column</text>
+<text x="1018" y="344" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" font-weight="700" fill="#a983f0">score pkid</text>
+<text x="1018" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">p-KID of the renders against</text>
+<text x="1018" y="387" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the observed 6.2 µm band:</text>
+<text x="1018" y="406" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif" font-size="14" fill="#e6edf3">the ablation&#x27;s Render column</text>
 </svg>

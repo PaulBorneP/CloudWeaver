@@ -98,6 +98,14 @@ cloudweaver ensemble --arm nn:200 --out eval/3d.pt eval/weave/seed*/fm_3d.pt
 cloudweaver score scene eval/oracle.pt --name O --members 10
 cloudweaver score scene eval/3d.pt --name 3D
 cloudweaver score table O 3D
+
+# the ablation's Render column: the volumes rendered in the 6.2 µm band (RTTOV, below), then their
+# p-KID against the observed band
+cloudweaver volumes --cache_dir eval/weave/seed0 --out eval/volumes
+cloudweaver render --stage era5   --vol-dir eval/volumes                     # needs internet
+cloudweaver render --stage render --vol-dir eval/volumes --out eval/renders  # CPU
+cloudweaver score pkid features --renders eval/renders --feat eval/pkid      # 1 GPU
+cloudweaver score pkid table --feat eval/pkid
 ```
 
 `cells.csv` holds each model's values and SEs, `pairs.csv` the paired model differences, and
@@ -106,6 +114,35 @@ cloudweaver score table O 3D
 
 A whole SEVIRI disk, tile by tile, each tile inpainted from its solved neighbours:
 `python scripts/fdl_full_disk.py`, then `cloudweaver full-disk --whole-disk`.
+
+<details>
+<summary><b>The 6.2 µm renders, and building RTTOV 13.2</b></summary>
+
+The volumes are rendered with RTTOV 13.2 in SEVIRI's 6.2 µm water-vapour channel (ERA5 clear-sky
+atmosphere, Baran-2018 ice optics, along SEVIRI's slant line of sight). p-KID is the KID on 32 px
+tiles of the renders against the observed band.
+
+ERA5 is read from Google's public ARCO-ERA5 zarr over https; no account is needed. RTTOV
+(<https://nwp-saf.eumetsat.int>) is free but needs a registration. Build v13.2 with its Python
+wrapper and pass `--rttov <dir>` (default `~/rttov/rttov132`). With numpy >= 2 the f2py wrapper
+needs the meson backend:
+
+```bash
+tar -xJf rttov132.tar.xz -C ~/rttov/rttov132 && cd ~/rttov/rttov132/src
+# build/arch/gfortran-openmp-meson = gfortran-openmp with F2PY="f2py --backend meson"
+../build/rttov_compile.sh                  # meson / ninja on PATH; no make -j (races on .mod)
+cp ../src/wrapper/f2py_f2cmap .f2py_f2cmap # the kind map, or real(jprb) comes back as garbage
+f2py --backend meson -c ../src/wrapper/rttov_wrapper_f2py.F90 -m rttov_wrapper_f2py \
+  -I$PWD/../mod -I$PWD/../include -L$PWD/../lib -lrttov13_wrapper -lrttov13_mw_scatt \
+  -lrttov13_brdf_atlas -lrttov13_other -lrttov13_emis_atlas -lrttov13_parallel \
+  -lrttov13_coef_io -lrttov13_main -lgomp  # then copy the .so to ../lib/rttov_wrapper_f2py.so
+```
+
+Coefficients: `rtcoef_rttov13/rttov13pred54L/rtcoef_msg_{1..4}_seviri_o3.dat`, and
+`sccldcoef_msg_{1..4}_seviri.dat` from `cldaer_visir/sccldcoef_visir.tar.bz2` (not the
+`_ironly` ones) into `rtcoef_rttov13/cldaer_visir/`.
+
+</details>
 
 <details>
 <summary><b>Ablations</b> (flags of <code>weave</code>)</summary>
@@ -128,45 +165,6 @@ Member m of a scene is seeded by `(seed, sample_id, m)` (its noise, and in `weav
 curtains), so a draw doesn't depend on batching, rank count or subset, and `weave`'s oracle arm
 is `oracle`'s member m. With `--hardware deterministic`, a rerun on the same GPU is bitwise
 identical; another GPU model or torch version can draw other noise from the same seed.
-
-</details>
-
-## 6.2 µm renders
-
-The 3D volumes are rendered with RTTOV 13.2 in SEVIRI's 6.2 µm water-vapour channel (ERA5
-clear-sky atmosphere, Baran-2018 ice optics, along SEVIRI's slant line of sight) and compared to
-the observed image with p-KID, a KID on 32 px tiles: the ablation's "Render" column.
-
-```bash
-cloudweaver volumes --cache_dir eval/weave/seed0 --out eval/volumes           # IWC volumes
-cloudweaver render --stage era5   --vol-dir eval/volumes                     # needs internet
-cloudweaver render --stage render --vol-dir eval/volumes --out eval/renders  # CPU
-cloudweaver pkid features --renders eval/renders --feat eval/pkid            # 1 GPU
-cloudweaver pkid table --feat eval/pkid
-```
-
-<details>
-<summary><b>Building RTTOV 13.2</b></summary>
-
-ERA5 is read from Google's public ARCO-ERA5 zarr over https; no account is needed. RTTOV
-(<https://nwp-saf.eumetsat.int>) is free but needs a registration. Build v13.2 with its Python
-wrapper and pass `--rttov <dir>` (default `~/rttov/rttov132`). With numpy >= 2 the f2py wrapper
-needs the meson backend:
-
-```bash
-tar -xJf rttov132.tar.xz -C ~/rttov/rttov132 && cd ~/rttov/rttov132/src
-# build/arch/gfortran-openmp-meson = gfortran-openmp with F2PY="f2py --backend meson"
-../build/rttov_compile.sh                  # meson / ninja on PATH; no make -j (races on .mod)
-cp ../src/wrapper/f2py_f2cmap .f2py_f2cmap # the kind map, or real(jprb) comes back as garbage
-f2py --backend meson -c ../src/wrapper/rttov_wrapper_f2py.F90 -m rttov_wrapper_f2py \
-  -I$PWD/../mod -I$PWD/../include -L$PWD/../lib -lrttov13_wrapper -lrttov13_mw_scatt \
-  -lrttov13_brdf_atlas -lrttov13_other -lrttov13_emis_atlas -lrttov13_parallel \
-  -lrttov13_coef_io -lrttov13_main -lgomp  # then copy the .so to ../lib/rttov_wrapper_f2py.so
-```
-
-Coefficients: `rtcoef_rttov13/rttov13pred54L/rtcoef_msg_{1..4}_seviri_o3.dat`, and
-`sccldcoef_msg_{1..4}_seviri.dat` from `cldaer_visir/sccldcoef_visir.tar.bz2` (not the
-`_ironly` ones) into `rtcoef_rttov13/cldaer_visir/`.
 
 </details>
 
