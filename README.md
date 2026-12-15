@@ -184,7 +184,7 @@ ReduceLROnPlateau, EMA 0.9999. The released checkpoint is epoch 39.
 ```bibtex
 @article{bornepons2026cloudweaver,
   title   = {CloudWeaver: Generative 3D Cloud Reconstruction from a Single Satellite Image},
-  author  = {Borne-Pons, Paul and Lamb, Kara D. and Czerkawski, Mikolaj and Sourdeval, Odran and Landrieu, Lo{\"i}c},
+  author  = {Borne-Pons, Paul and Lamb, Kara D. and Czerkawski, Mikolaj and Sourdeval, Odran and Landrieu, Loic},
   journal = {arXiv preprint arXiv:XXXX.XXXXX},
   year    = {2026}
 }
