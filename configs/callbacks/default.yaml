@@ -74,5 +74,6 @@ integrated_3d:
   sample_split: test
   n_curtains: 400
   curtain_sampler: emptiest
+  curtain_order: flight     # flight: along-line token order (default); row_major: legacy scan
   fill: nn
   seed: 0

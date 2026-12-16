@@ -7,6 +7,7 @@ read back out of *its own* volume. A mixed-up index in the gather or the scatter
 produce plausible curtains, so this compares the two numerically.
 """
 import numpy as np
+import pytest
 import torch
 
 from cloudweaver.model.curtain_probe import CurtainProbe
@@ -23,7 +24,8 @@ def _module():
                        num_sampling_steps=3).eval()
 
 
-def test_batched_matches_per_scene():
+@pytest.mark.parametrize("curtain_order", ["flight", "row_major"])
+def test_batched_matches_per_scene(curtain_order):
     torch.manual_seed(0)
     model = _module()
     B, S, seeds = 3, 6, [11, 22, 33]
@@ -34,7 +36,7 @@ def test_batched_matches_per_scene():
         "target": torch.zeros(B, 1, L, N),
         "channel_names": ["iwc"],
     }
-    probe = CurtainProbe(n_curtains=S, gen_batch=2, channel="iwc")
+    probe = CurtainProbe(n_curtains=S, gen_batch=2, channel="iwc", curtain_order=curtain_order)
 
     snaps = {}
     curts, cols, n_ctx = probe.sweep_sequential_batched(

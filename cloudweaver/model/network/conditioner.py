@@ -85,6 +85,21 @@ class Conditioner(nn.Module):
             f"{feat.shape[1]} feature tokens != {on.shape[1]} mask cells"
         return self._select_pad(feat, on), self._keep(on)
 
+    def gather_at_index(self, feat, overpass_index):
+        """Exact token gather from flattened features `feat` [B, H*W, D] at flat pixel
+        indices `overpass_index` [B, L] (`row * W + col`, -1 for padding) -> (tokens, key_mask).
+
+        Used by flight-order 3D sweeps so token k pairs with the k-th pixel along the track
+        without row-major reordering.
+        """
+        L = self.mask_token_len
+        idx = overpass_index[:, :L]
+        key_mask = idx >= 0
+        tokens = torch.gather(
+            feat, 1, idx.clamp_min(0).unsqueeze(-1).expand(-1, -1, feat.shape[-1])
+        )
+        return tokens * key_mask.unsqueeze(-1).to(tokens.dtype), key_mask
+
     def forward(self, x, overpass_mask):
         """x [B, C, H, W], overpass_mask [B, H, W] -> (tokens [B, mask_token_len, D], key_mask)."""
         feat = self.features(x)  # [B, D, H', W']

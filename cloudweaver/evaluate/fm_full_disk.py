@@ -73,10 +73,10 @@ HEIGHT_V = (4.0, 18.0)
 THICK_V = (0.0, 13.0)
 # meta keys a resume must agree with: anything that changes what acc / hits hold
 RESUME_KEYS = ("slot", "ckpt", "stride", "window", "max_satz", "n_curtains",
-               "curtain_sampler", "sampling", "seed", "context", "tiles", "extended_from",
-               "refine_tiles", "cond_stride")     # absent from meta.json unless --refine / --cond-stride
+               "curtain_sampler", "curtain_order", "sampling", "seed", "context", "tiles",
+               "extended_from", "refine_tiles", "cond_stride")     # absent from meta.json unless --refine / --cond-stride
 # what an --extend-from run must share with the run it extends (window and tiles may grow)
-EXTEND_KEYS = ("slot", "ckpt", "stride", "n_curtains", "curtain_sampler",
+EXTEND_KEYS = ("slot", "ckpt", "stride", "n_curtains", "curtain_sampler", "curtain_order",
                "sampling", "seed", "context", "gen_channels", "channel", "cond_stride")
 
 
@@ -103,6 +103,9 @@ def parse_args():
     p.add_argument("--n-curtains", type=int, default=200, help="curtains per tile = ODE solves (the paper: 200)")
     p.add_argument("--curtain-sampler", default="emptiest",
                    choices=CurtainProbe.CURTAIN_SAMPLERS)
+    p.add_argument("--curtain-order", default="flight",
+                   choices=CurtainProbe.CURTAIN_ORDERS,
+                   help="curtain pixel ordering: flight (default) or row_major")
     p.add_argument("--steps", type=int, default=10, help="ODE steps (the paper: 10)")
     p.add_argument("--sampling-method", default="euler", choices=["euler", "heun"])
     p.add_argument("--seed", type=int, default=0, help="tile curtains + noise: (seed, row0, col0)")
@@ -297,8 +300,8 @@ def solve(args, model, cfg, src, slot, window, tiles, out_dir, meta):
         cond_num, cond_den = cond_canvas(args, model, tf, src, date, window,
                                          list(tiles) + todo_refine, dev)
     probe = CurtainProbe(n_curtains=args.n_curtains, gen_batch=args.batch_size,
-                                 curtain_sampler=args.curtain_sampler, steps=args.steps,
-                                 channel=meta["channel"])
+                         curtain_sampler=args.curtain_sampler, curtain_order=args.curtain_order,
+                         steps=args.steps, channel=meta["channel"])
     t_start, n_solved = time.time(), 0
     for k in range(done, len(waves)):
         wave, t0, results = waves[k], time.time(), []
@@ -713,7 +716,8 @@ def main():
     names = list(model.gen_channels)
     meta = {"slot": slot, "ckpt": str(ckpt),
             "stride": args.stride, "window": list(window), "max_satz": args.max_satz,
-            "whole_disk": args.whole_disk, "n_curtains": args.n_curtains, "curtain_sampler": args.curtain_sampler,
+            "whole_disk": args.whole_disk, "n_curtains": args.n_curtains,
+            "curtain_sampler": args.curtain_sampler, "curtain_order": args.curtain_order,
             "sampling": {"method": model.method, "steps": model.steps},
             "seed": args.seed, "context": not args.no_overlap_context,
             "tiles": [list(map(int, t)) for t in tiles], "gen_channels": names,

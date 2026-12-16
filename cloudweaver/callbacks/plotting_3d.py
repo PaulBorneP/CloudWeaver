@@ -27,8 +27,8 @@ class Plot3DIntegratedCallback(PlotCallback):
 
     def __init__(self, sample_id=None, save_dir="plots_3d", stages=("val",), every_n_epochs=1,
                  sample_split="val", gen_batch=256, steps=None, n_curtains=400,
-                 curtain_sampler="emptiest", seed=0, channel=None, fill="nn", tv_lambda=1.0,
-                 tv_l1=0.1, tv_iters=2000, sweep="auto"):
+                 curtain_sampler="emptiest", curtain_order="flight", seed=0, channel=None,
+                 fill="nn", tv_lambda=1.0, tv_l1=0.1, tv_iters=2000, sweep="auto"):
         super().__init__(save_dir, stages, every_n_epochs)
         if sweep not in self.SWEEPS:
             raise ValueError(f"unknown sweep {sweep!r}; valid: {list(self.SWEEPS)}")
@@ -37,7 +37,8 @@ class Plot3DIntegratedCallback(PlotCallback):
         if sample_split not in self.STAGES:
             raise ValueError(f"unknown sample_split {sample_split!r}; valid: {list(self.STAGES)}")
         self.probe = CurtainProbe(gen_batch=gen_batch, steps=steps, n_curtains=n_curtains,
-                                curtain_sampler=curtain_sampler, seed=seed, channel=channel)
+                                  curtain_sampler=curtain_sampler, curtain_order=curtain_order,
+                                  seed=seed, channel=channel)
         self.sample_id = None if sample_id is None else int(sample_id)
         self.sample_split = sample_split
         self.sweep = sweep

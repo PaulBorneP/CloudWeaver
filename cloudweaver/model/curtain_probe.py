@@ -1,9 +1,10 @@
 """The curtain probe: a trained model swept over synthetic overpasses to build a 3D volume.
 
-A track is a 1-px line across the image (`random_tracks`). Its tokens are selected as in
-training (`Conditioner.select_tokens`, row-major) and the curtain generated under it is painted back on
-its pixels through the `cols` pairing of `encode_cond_for_tracks`. The backbone runs once per
-scene; each track only re-selects tokens.
+A track is a 1-px line across the image (`random_tracks`). By default its pixels stay in
+flight order along the line (`curtain_order="flight"`, gathered via `Conditioner.gather_at_index`,
+avoiding the row-major sawtooth on shallow left-leaning tracks); `curtain_order="row_major"`
+selects tokens row-major via `Conditioner.select_tokens`. Every paint-back uses the `cols`
+pairing returned by `encode_cond_for_tracks`. The backbone runs once per scene.
 
   * `sweep_independent`: every curtain on its own; overlaps averaged.
   * `sweep_sequential`: one curtain at a time, each given the pixels already painted as clean
@@ -25,17 +26,23 @@ from cloudweaver.plotting.topview import water_path
 
 
 # ------------------------------------------------------------------- track <-> column geometry
-def draw_tracks(probe, seed, H, W, n_tok, painted=None):
+def draw_tracks(probe, seed, H, W, n_tok, painted=None, curtain_order=None):
     """One scene's curtains for `sweep_sequential_batched` -> [(ys, xs)] * n_curtains.
 
-    Drawn with `seed` on a shallow copy of `probe` (thread-safe), pixels row-major, cropped to
-    `n_tok`; `painted` [H, W] is passed to `random_tracks`.
+    Drawn with `seed` on a shallow copy of `probe` (thread-safe), ordered by `curtain_order`
+    (default `probe.curtain_order`, `"flight"` along the line; `"row_major"` for
+    `np.lexsort((xs, ys))`), cropped to `n_tok`; `painted` [H, W] is passed to `random_tracks`.
     """
+    order_mode = probe.curtain_order if curtain_order is None else curtain_order
+    if order_mode not in CurtainProbe.CURTAIN_ORDERS:
+        raise ValueError(f"unknown curtain_order {order_mode!r}; "
+                         f"valid: {list(CurtainProbe.CURTAIN_ORDERS)}")
+    by_index = order_mode == "flight"
     p = copy.copy(probe)
     p.seed = int(seed)
     tracks = []
     for ys, xs in p.random_tracks(H, W, painted):
-        order = np.lexsort((xs, ys))[:n_tok]
+        order = (np.arange(len(ys)) if by_index else np.lexsort((xs, ys)))[:n_tok]
         tracks.append((ys[order], xs[order]))
     return tracks
 
@@ -80,19 +87,26 @@ class CurtainProbe:
         curtain_sampler: where each curtain passes (`random_tracks`).
         seed: seeds the curtain draw and the noise.
         channel: the channel the volume holds (None: iwc if generated, else the last).
+        curtain_order: "flight" (default; tokens gathered along the track via `gather_at_index`)
+            or "row_major" (legacy `select_tokens` row-major scan).
     """
 
     CURTAIN_SAMPLERS = ("uniform", "emptiest", "parallel", "crisscross")
+    CURTAIN_ORDERS = ("flight", "row_major")
 
     def __init__(self, gen_batch=256, steps=None, n_curtains=400, curtain_sampler="emptiest",
-                 seed=0, channel=None):
+                 seed=0, channel=None, curtain_order="flight"):
         if curtain_sampler not in self.CURTAIN_SAMPLERS:
             raise ValueError(f"unknown curtain_sampler {curtain_sampler!r}; "
                              f"valid: {list(self.CURTAIN_SAMPLERS)}")
+        if curtain_order not in self.CURTAIN_ORDERS:
+            raise ValueError(f"unknown curtain_order {curtain_order!r}; "
+                             f"valid: {list(self.CURTAIN_ORDERS)}")
         self.gen_batch = gen_batch
         self.steps = steps
         self.n_curtains = n_curtains
         self.curtain_sampler = curtain_sampler
+        self.curtain_order = curtain_order
         self.seed = seed
         self.channel = channel
 
@@ -161,16 +175,24 @@ class CurtainProbe:
         _, _, H, W = feat.shape
         dev = feat.device
 
+        by_index = self.curtain_order == "flight"
         cols = []
         for ys, xs in tracks:
-            order = np.lexsort((xs, ys))
+            order = np.arange(len(ys)) if by_index else np.lexsort((xs, ys))
             cols.append((ys[order[:L]], xs[order[:L]]))
         feat = feat.flatten(2).transpose(1, 2)           # [1, H*W, D]
-        masks = torch.zeros(len(tracks), H, W, device=dev)
-        for s, (ys, xs) in enumerate(tracks):
-            masks[s, torch.as_tensor(ys), torch.as_tensor(xs)] = 1.0
-        chunks = [c.select_tokens(feat.expand(mb.shape[0], -1, -1), mb)
-                  for mb in masks.split(self.gen_batch)]
+        if by_index:
+            idx = torch.full((len(cols), L), -1, dtype=torch.long, device=dev)
+            for s, (ys, xs) in enumerate(cols):
+                idx[s, :len(ys)] = torch.as_tensor(ys * W + xs, device=dev)
+            chunks = [c.gather_at_index(feat.expand(ib.shape[0], -1, -1), ib)
+                      for ib in idx.split(self.gen_batch)]
+        else:
+            masks = torch.zeros(len(tracks), H, W, device=dev)
+            for s, (ys, xs) in enumerate(tracks):
+                masks[s, torch.as_tensor(ys), torch.as_tensor(xs)] = 1.0
+            chunks = [c.select_tokens(feat.expand(mb.shape[0], -1, -1), mb)
+                      for mb in masks.split(self.gen_batch)]
         return (torch.cat([tok for tok, _ in chunks], 0),
                 torch.cat([km for _, km in chunks], 0), cols)
 
@@ -384,10 +406,16 @@ class CurtainProbe:
             for s in range(S):
                 ys, xs, valid = ys_all[s], xs_all[s], valid_all[s]       # [B, n_tok]
                 wt = valid.to(hits.dtype)
-                # a padding slot is pixel (0, 0) with weight 0
-                track_mask = torch.zeros(B, H * W, device=dev).scatter_add_(
-                    1, ys * W + xs, wt).view(B, H, W)
-                tokens, key_mask = c.select_tokens(feat, track_mask)
+                if self.curtain_order == "flight":
+                    # flight order: token k at the track's k-th pixel; -1 marks padding
+                    tokens, key_mask = c.gather_at_index(
+                        feat, torch.where(valid, ys * W + xs, -1)
+                    )
+                else:
+                    # a padding slot is pixel (0, 0) with weight 0
+                    track_mask = torch.zeros(B, H * W, device=dev).scatter_add_(
+                        1, ys * W + xs, wt).view(B, H, W)
+                    tokens, key_mask = c.select_tokens(feat, track_mask)
 
                 h = hits[bi, ys, xs]                                     # [B, n_tok]
                 seen = (h > 0) & valid if context else torch.zeros_like(valid)

@@ -254,8 +254,8 @@ def mae_phys_mg(a, b, name):
 
 
 # meta keys a resume must agree with: anything that changes what a row's files hold
-RESUME_KEYS = ("curtain_sampler", "seeding", "fills", "snapshots", "tv", "sampling", "members",
-               "arm")
+RESUME_KEYS = ("curtain_sampler", "curtain_order", "seeding", "fills", "snapshots", "tv",
+               "sampling", "members", "arm")
 
 
 def run(args):
@@ -295,6 +295,7 @@ def run(args):
         "members": args.members,
         "arm": "independent" if args.independent else "sequential",
         "curtain_sampler": args.curtain_sampler,
+        "curtain_order": args.curtain_order,
         "fills": list(args.fills),
         "snapshots": list(args.snapshots),
         "tv": {"lambda_tv": args.tv_lambda, "lambda_l1": args.tv_l1,
@@ -329,8 +330,8 @@ def run(args):
                         num_workers=args.num_workers, collate_fn=channel_names_collate)
 
     probe = CurtainProbe(n_curtains=args.n_curtains, gen_batch=args.batch_size,
-                                 curtain_sampler=args.curtain_sampler, steps=args.steps,
-                                 channel=name)
+                         curtain_sampler=args.curtain_sampler, curtain_order=args.curtain_order,
+                         steps=args.steps, channel=name)
     autocast_ctx = (torch.autocast("cuda", dtype=torch.bfloat16)
                     if device.type == "cuda" else nullcontext())
 
@@ -474,6 +475,10 @@ def main():
                    choices=CurtainProbe.CURTAIN_SAMPLERS,
                    help="where each curtain passes: the emptiest pixel (centre of the largest hole "
                         "so far) or a uniform random point; the angle is uniform either way")
+    p.add_argument("--curtain_order", default="flight",
+                   choices=CurtainProbe.CURTAIN_ORDERS,
+                   help="how curtain pixels map to columns: flight (along the line, default) "
+                        "or row_major (legacy select_tokens scan)")
     p.add_argument("--snapshots", type=int, nargs="+", default=None,
                    help="curtain counts (<= --n_curtains) at which the running volume is filled "
                         "(every --fills method) and scored; default just --n_curtains")
