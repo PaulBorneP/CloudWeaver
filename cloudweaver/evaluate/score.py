@@ -13,9 +13,10 @@ fill:n`) and the target in the stored [0, 1] space (log10 IWC over 1e-5..10 g m-
                               (in IWC), the fair CRPS and the absolute error of the median
   f_fake, f_real              Inception features (2048-d) of the first member's and the target's
                               whole curtain as one grey image
-  geometry                    cells cloudy above stored `cloud_thr` (0.002), the prediction by
-                              majority vote of the members: tp / fp / fn of the cell and column
-                              masks, |error| of cloud top, base and thickness (km), ncol
+  geometry                    cells cloudy above stored `cloud_thr` (default 0.002; the paper's
+                              geometry table: 0), the prediction by majority vote of the
+                              members: tp / fp / fn of the cell and column masks, |error|
+                              of cloud top, base and thickness (km), ncol
   rank                        histogram of the target's rank among the members (ties random,
                               values <= cloud_thr set to the floor)
 
@@ -328,7 +329,9 @@ def main():
     s.add_argument("--name", required=True)
     s.add_argument("--members", type=int, default=None, help="the first N draws (default: all)")
     s.add_argument("--arm", default=None, help="<fill>:<n curtains> of a `weave` cache, e.g. nn:200")
-    s.add_argument("--cloud_thr", type=float, default=CLOUD_THR, help="geometry: stored-space cloud threshold")
+    s.add_argument("--cloud_thr", type=float, default=CLOUD_THR,
+                   help="stored-space cloud threshold of the geometry and the rank histogram "
+                        "(default %(default)s; the paper's geometry table: 0)")
     s.add_argument("--no_kid", action="store_true", help="no Inception features")
     s.add_argument("--out_dir", default="eval/scores")
     t = sub.add_parser("table", help="the tables of several scored caches, paired bootstrap")

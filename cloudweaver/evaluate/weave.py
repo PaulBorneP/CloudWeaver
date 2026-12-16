@@ -16,10 +16,11 @@ Output (`--out_dir`): `track/<row>.pt` per scene (resumable, sharded `rank::worl
 `fm_3d.pt`: the stored-space cache `score` reads, oracle as `y_hat_profile_data_list`, the fills
 as `fill_profile_data_list[fill][n]`, `track_hit[n]`.
 
-The defaults are the paper's (3D) run (one seed of the ten `ensemble` combines):
-    cloudweaver weave --no_curtains --seed 0 --out_dir eval/weave/seed0
+With `--last_pass_fp32`, the defaults are the paper's (3D) run (one seed of the ten that
+`ensemble` combines, each after its `--merge`):
+    cloudweaver weave --last_pass_fp32 --no_curtains --seed 0 --out_dir eval/weave/seed0
     ... --fills nn tv_moore bilinear                                 # Variational / Bilinear
-    ... --curtain_sampler uniform --independent                        # Random + I
+    ... --independent                                                # Random + I
     ... --curtain_sampler parallel --independent --n_curtains 256        # Parallel + I
     ... --curtain_sampler crisscross --n_curtains 512                    # Criss-cross + S
     srun --ntasks=4 ... cloudweaver weave ... --world_size 4; cloudweaver weave --merge --out_dir <same>
@@ -518,7 +519,7 @@ def main():
                    help="eager denoiser and TV-L1 (compile costs ~1-2 min up front)")
     p.add_argument("--last_pass_fp32", action="store_true",
                    help="generate's last pass in fp32 (Module.last_pass_fp32): clear sky exact, "
-                        "~18 %% slower, twice the memory; the paper is bf16. Give it its own --out_dir")
+                        "~18 %% slower, twice the memory; as in the paper. Give it its own --out_dir")
     p.add_argument("--no_curtains", dest="curtains", action="store_false",
                    help="don't write curtains/<row>.pt (every curtain's curtain: ~8.6 MB per scene "
                         "at 250 curtains, 181 GB over the test split); track/ and plots/ are "

@@ -11,7 +11,7 @@ A = valid along-track columns (raw_W), C = generated variables, Z = 80 levels, a
 do not depend on batching, ranks or GPU; `--hardware` sets the batch size, members per call and
 compilation per GPU (`configs/hardware/`), `deterministic` makes a run bitwise repeatable.
 
-    cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt          # the paper's (O)
+    cloudweaver oracle --n_ensemble 16 --last_pass_fp32 --out eval/oracle.pt     # the paper's (O)
     srun --ntasks=4 ... cloudweaver oracle ... --world_size 4; cloudweaver oracle --merge --out <same>
 """
 
@@ -159,7 +159,7 @@ def main():
                         help="ODE stepper (the paper: euler)")
     parser.add_argument("--last_pass_fp32", action="store_true",
                         help="the ODE's last pass (the sample) in fp32 even under bf16 autocast "
-                             "(Module.last_pass_fp32); the paper's numbers are bf16 throughout")
+                             "(Module.last_pass_fp32), as in the paper")
     parser.add_argument("--seed", type=int, default=0,
                         help="noise is seeded per (seed, sample_id, member), so the draws do "
                              "not depend on batching, ranks or GPU; -1 = global RNG")

@@ -110,7 +110,7 @@ class Module(LightningModule):
 
         self.method = sampling_method
         self.steps = num_sampling_steps
-        # the last ODE pass in fp32 under bf16 autocast (off: the paper is bf16 throughout)
+        # the last ODE pass in fp32 under bf16 autocast (the paper's evaluation: on)
         self.last_pass_fp32 = bool(last_pass_fp32)
 
         # Inpainting: see `sample_inpainting_mask`; the mask channel is always fed (zeros at val/test).
