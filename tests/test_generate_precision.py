@@ -1,11 +1,11 @@
-"""`Module.generate`'s last denoiser pass: in the caller's autocast by default (the paper's
-bf16), in fp32 with `last_pass_fp32`."""
+"""`Module.generate`'s last denoiser pass: in fp32 by default, in the caller's autocast with
+`last_pass_fp32=False`."""
 import torch
 from conftest import D, tiny_module
 
 
-def test_last_pass_fp32_under_autocast():
-    m = tiny_module(sampling_method="euler", num_sampling_steps=3, last_pass_fp32=True).eval()
+def test_last_pass_fp32_by_default():
+    m = tiny_module(sampling_method="euler", num_sampling_steps=3).eval()
     seen = []
     denoise = m.denoise
 
@@ -22,8 +22,8 @@ def test_last_pass_fp32_under_autocast():
     assert x.dtype == torch.float32
 
 
-def test_last_pass_stays_under_autocast_by_default():
-    m = tiny_module(sampling_method="euler", num_sampling_steps=3).eval()
+def test_last_pass_can_stay_under_autocast():
+    m = tiny_module(sampling_method="euler", num_sampling_steps=3, last_pass_fp32=False).eval()
     seen = []
     denoise = m.denoise
 

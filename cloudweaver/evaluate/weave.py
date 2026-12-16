@@ -16,9 +16,9 @@ Output (`--out_dir`): `track/<row>.pt` per scene (resumable, sharded `rank::worl
 `fm_3d.pt`: the stored-space cache `score` reads, oracle as `y_hat_profile_data_list`, the fills
 as `fill_profile_data_list[fill][n]`, `track_hit[n]`.
 
-With `--last_pass_fp32`, the defaults are the paper's (3D) run (one seed of the ten that
+The defaults are the paper's (3D) run (one seed of the ten that
 `ensemble` combines, each after its `--merge`):
-    cloudweaver weave --last_pass_fp32 --no_curtains --seed 0 --out_dir eval/weave/seed0
+    cloudweaver weave --no_curtains --seed 0 --out_dir eval/weave/seed0
     ... --fills nn tv_moore bilinear                                 # Variational / Bilinear
     ... --independent                                                # Random + I
     ... --curtain_sampler parallel --independent --n_curtains 256        # Parallel + I
@@ -52,36 +52,15 @@ from torch.utils.data import DataLoader
 
 from cloudweaver.data.collate import channel_names_collate
 from cloudweaver.data.constants import CS_VARS
-from cloudweaver.evaluate.common import (SPLIT_KEYS, build_dataset, load_hardware, load_model, local_device,
-                                 member_seeds, norm_spec, rank_world, sample_batch, to_stored)
+from cloudweaver.evaluate.common import (SPLIT_KEYS, CompiledUnderAutocast, build_dataset, load_hardware,
+                                         load_model, local_device, member_seeds, norm_spec,
+                                         rank_world, sample_batch, to_stored)
 from cloudweaver.evaluate.fills import BATCHED_FILLS, fill_scenes
 from cloudweaver.plotting.topview import target_water_path
 from cloudweaver.plotting.topview import IWP_LOG1P_RANGE, water_path
 from cloudweaver.plotting.scene import draw_scene_cond
 from cloudweaver.model.curtain_probe import CurtainProbe, draw_tracks
 from cloudweaver.plotting.style import CMAP, bounds, to_display, to_physical
-
-
-
-class CompiledUnderAutocast(torch.nn.Module):
-    """Compiled denoiser for the autocast passes, eager for `generate`'s fp32 last pass (a graph
-    compiled for that pass crashed 4-GPU H100 sweeps).
-    """
-
-    def __init__(self, denoiser):
-        super().__init__()
-        self.eager = denoiser
-        self.compiled = torch.compile(denoiser, dynamic=False)
-
-    def forward(self, z, *args, **kwargs):
-        net = self.compiled if torch.is_autocast_enabled(z.device.type) else self.eager
-        return net(z, *args, **kwargs)
-
-    def __getattr__(self, name):        # canvas and the like
-        try:
-            return super().__getattr__(name)
-        except AttributeError:
-            return getattr(super().__getattr__("eager"), name)
 
 
 def batch_seeds(seed, sample_ids, members):
@@ -256,7 +235,7 @@ def mae_phys_mg(a, b, name):
 
 # meta keys a resume must agree with: anything that changes what a row's files hold
 RESUME_KEYS = ("curtain_sampler", "curtain_order", "seeding", "fills", "snapshots", "tv",
-               "sampling", "members", "arm")
+               "sampling", "members", "arm", "last_pass_fp32")
 
 
 def run(args):
@@ -274,7 +253,6 @@ def run(args):
         raise SystemExit("this checkpoint has no inpainting mask channel -- the sequential "
                          "weave needs a model trained with inpainting_prob > 0")
 
-    model.last_pass_fp32 = args.last_pass_fp32
     if args.compile:
         # fp32 weights under bf16 autocast, static shapes (one recompile for a short last batch)
         model.denoiser = CompiledUnderAutocast(model.denoiser)
@@ -302,7 +280,7 @@ def run(args):
         "tv": {"lambda_tv": args.tv_lambda, "lambda_l1": args.tv_l1,
                "n_iter": args.tv_iters},
         "tv_tol": args.tv_tol,              # not in "tv": that one is a RESUME_KEY
-        "hardware": hw_name, "compile": args.compile, "last_pass_fp32": args.last_pass_fp32,
+        "hardware": hw_name, "compile": args.compile, "last_pass_fp32": model.last_pass_fp32,
         # not a resume key, but switching it on resume would leave rows without curtains/
         "curtains": args.curtains,
     }
@@ -517,9 +495,6 @@ def main():
                    help="scenes per TV-L1 solve; 1 = the exact per-scene fill")
     p.add_argument("--no_compile", dest="compile", action="store_false",
                    help="eager denoiser and TV-L1 (compile costs ~1-2 min up front)")
-    p.add_argument("--last_pass_fp32", action="store_true",
-                   help="generate's last pass in fp32 (Module.last_pass_fp32): clear sky exact, "
-                        "~18 %% slower, twice the memory; as in the paper. Give it its own --out_dir")
     p.add_argument("--no_curtains", dest="curtains", action="store_false",
                    help="don't write curtains/<row>.pt (every curtain's curtain: ~8.6 MB per scene "
                         "at 250 curtains, 181 GB over the test split); track/ and plots/ are "

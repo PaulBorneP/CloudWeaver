@@ -88,13 +88,13 @@ Every step is a subcommand of one CLI, `cloudweaver <step>` (`--help` on each).
 
 ```bash
 # (O): 16 curtains per scene, generated on the real CloudSat track
-cloudweaver oracle --n_ensemble 16 --last_pass_fp32 --out eval/oracle.pt
+cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt
 
 # (3D): one full volume per scene and seed, read back on the track; seeds 0-9
 # (seed 0 keeps its curtains, ~150 GB, for the renders; without them, add --no_curtains there too)
-cloudweaver weave --last_pass_fp32 --seed 0 --out_dir eval/weave/seed0
+cloudweaver weave --seed 0 --out_dir eval/weave/seed0
 for s in $(seq 1 9); do
-  cloudweaver weave --last_pass_fp32 --no_curtains --seed $s --out_dir eval/weave/seed$s
+  cloudweaver weave --no_curtains --seed $s --out_dir eval/weave/seed$s
 done
 for s in $(seq 0 9); do cloudweaver weave --merge --out_dir eval/weave/seed$s; done   # -> fm_3d.pt
 cloudweaver ensemble --arm nn:200 --out eval/3d.pt eval/weave/seed*/fm_3d.pt
@@ -118,9 +118,6 @@ cloudweaver score table O_geo 3D_geo --out_dir eval/scores/geometry
 cloudweaver score pkid features --renders eval/renders --feat eval/pkid      # 1 GPU
 cloudweaver score pkid table --feat eval/pkid
 ```
-
-`--last_pass_fp32` runs the last ODE step in fp32, as in the paper: in bf16, clear sky comes out
-slightly above zero.
 
 `cells.csv` holds each model's values and SEs, `pairs.csv` the paired model differences, and
 `rank.csv` the rank histogram (Fig. 4); units are mg m⁻³ and km. Every command runs on one GPU or shards over
@@ -159,7 +156,7 @@ Coefficients: `rtcoef_rttov13/rttov13pred54L/rtcoef_msg_{1..4}_seviri_o3.dat`, a
 </details>
 
 <details>
-<summary><b>Ablations</b> (flags of <code>weave</code>, on top of <code>--last_pass_fp32</code>)</summary>
+<summary><b>Ablations</b> (flags of <code>weave</code>)</summary>
 
 | Row | Flags |
 |---|---|
@@ -170,8 +167,8 @@ Coefficients: `rtcoef_rttov13/rttov13pred54L/rtcoef_msg_{1..4}_seviri_o3.dat`, a
 | Criss-cross + S * | `--curtain_sampler crisscross --n_curtains 512` |
 | Member oracle | `--members 10 --out_dir eval/weave/m10`: 10 members per scene in one run, the oracle arm stored with them |
 
-\* The paper's numbers for these two rows come from an earlier run: `--curtain_order row_major`, without
-`--last_pass_fp32`.
+\* The paper's numbers for these two rows come from an earlier run, with
+`--curtain_order row_major`.
 
 </details>
 

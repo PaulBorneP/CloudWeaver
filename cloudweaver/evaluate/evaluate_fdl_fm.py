@@ -11,7 +11,7 @@ A = valid along-track columns (raw_W), C = generated variables, Z = 80 levels, a
 do not depend on batching, ranks or GPU; `--hardware` sets the batch size, members per call and
 compilation per GPU (`configs/hardware/`), `deterministic` makes a run bitwise repeatable.
 
-    cloudweaver oracle --n_ensemble 16 --last_pass_fp32 --out eval/oracle.pt     # the paper's (O)
+    cloudweaver oracle --n_ensemble 16 --out eval/oracle.pt          # the paper's (O)
     srun --ntasks=4 ... cloudweaver oracle ... --world_size 4; cloudweaver oracle --merge --out <same>
 """
 
@@ -34,9 +34,9 @@ from omegaconf import OmegaConf
 from tqdm import tqdm
 
 from cloudweaver.data.constants import CS_VARS
-from cloudweaver.evaluate.common import (SPLIT_KEYS, build_loader, load_hardware, load_model,
-                                         local_device, merge_shards, norm_spec, rank_world,
-                                         sample_batch, shard_path, to_stored)
+from cloudweaver.evaluate.common import (SPLIT_KEYS, CompiledUnderAutocast, build_loader,
+                                         load_hardware, load_model, local_device, merge_shards,
+                                         norm_spec, rank_world, sample_batch, shard_path, to_stored)
 
 
 @torch.no_grad()
@@ -157,9 +157,6 @@ def main():
     parser.add_argument("--steps", type=int, default=10, help="ODE steps (the paper: 10)")
     parser.add_argument("--sampling_method", default="euler", choices=["euler", "heun"],
                         help="ODE stepper (the paper: euler)")
-    parser.add_argument("--last_pass_fp32", action="store_true",
-                        help="the ODE's last pass (the sample) in fp32 even under bf16 autocast "
-                             "(Module.last_pass_fp32), as in the paper")
     parser.add_argument("--seed", type=int, default=0,
                         help="noise is seeded per (seed, sample_id, member), so the draws do "
                              "not depend on batching, ranks or GPU; -1 = global RNG")
@@ -203,11 +200,10 @@ def main():
         args.ckpt, device, instance_overrides=OmegaConf.select(hw, "model.instance"),
         method=args.sampling_method, steps=args.steps)
     if use_compile:
-        # compile the backbone in place (state_dict keys unchanged); the last batch is padded
-        module.denoiser.compile()
+        # the last batch is padded to the compiled shape
+        module.denoiser = CompiledUnderAutocast(module.denoiser)
         module.conditioner.backbone.compile()
 
-    module.last_pass_fp32 = args.last_pass_fp32
     grid = module.sampling_grid().tolist()
     print(f"time grid  : {[round(t, 4) for t in grid]}")
 

@@ -87,6 +87,27 @@ def load_model(ckpt=None, device="cpu", instance_overrides=None, overrides=(), m
     return cfg, model, ckpt
 
 
+class CompiledUnderAutocast(torch.nn.Module):
+    """Compiled denoiser for the autocast passes, eager for `generate`'s fp32 last pass (a graph
+    compiled for that pass crashed 4-GPU H100 sweeps).
+    """
+
+    def __init__(self, denoiser):
+        super().__init__()
+        self.eager = denoiser
+        self.compiled = torch.compile(denoiser, dynamic=False)
+
+    def forward(self, z, *args, **kwargs):
+        net = self.compiled if torch.is_autocast_enabled(z.device.type) else self.eager
+        return net(z, *args, **kwargs)
+
+    def __getattr__(self, name):        # canvas and the like
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            return getattr(super().__getattr__("eager"), name)
+
+
 def detect_hardware(device):
     """The `configs/hardware/` entry for this GPU's name; "none" if there is none."""
     name = torch.cuda.get_device_name(device)

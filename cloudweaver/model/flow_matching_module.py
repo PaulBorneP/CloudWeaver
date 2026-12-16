@@ -57,7 +57,7 @@ class Module(LightningModule):
         inpainting_prob=0.5,
         inp_tau_frac=0.2,
         ema_decay=0.9999,
-        last_pass_fp32=False,
+        last_pass_fp32=True,
     ):
         super().__init__()
         self.optimizer = optimizer
@@ -110,7 +110,7 @@ class Module(LightningModule):
 
         self.method = sampling_method
         self.steps = num_sampling_steps
-        # the last ODE pass in fp32 under bf16 autocast (the paper's evaluation: on)
+        # the last ODE pass in fp32 under bf16 autocast
         self.last_pass_fp32 = bool(last_pass_fp32)
 
         # Inpainting: see `sample_inpainting_mask`; the mask channel is always fed (zeros at val/test).
@@ -518,8 +518,8 @@ class Module(LightningModule):
                 z = m * known + (1 - m) * z
             if return_trajectory:
                 trajectory.append(z)
-        # Last step: Euler to t = 1 lands on x_hat, so take it directly. In bf16 it leaves clear sky
-        # a few 1/512 above the floor, hence the cloud threshold at stored 0.002.
+        # Last step: Euler to t = 1 lands on x_hat, so take it directly; in bf16 it would leave
+        # clear sky a few 1/512 above the floor.
         if self.last_pass_fp32:
             with torch.autocast(device_type=z.device.type, enabled=False):
                 z = self._predict_x(z.float(), timesteps[-2], cond.float(), m.float(), cond_mask)
