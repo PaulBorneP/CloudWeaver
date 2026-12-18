@@ -1,0 +1,129 @@
+# CloudWeaver: a conditional flow-matching model of the CloudSat IWC curtain under a SEVIRI
+# image (cloudweaver/model/flow_matching_module.py).
+
+embed_dim: 80
+# (levels, along-track) of the generated curtain
+denoise_image_size: [80, "${cs_pad_length}"]
+gen_channels: [iwc]
+n_gen_channels: ${eval:'len(${model.gen_channels})'}
+
+# image [B, 17, 256, 256] -> the tokens on the overpass [B, mask_token_len, embed_dim] + their
+# key mask (cloudweaver/model/network/conditioner.py)
+conditioner:
+  _target_: cloudweaver.model.network.conditioner.Conditioner
+  embed_dim: ${model.embed_dim}
+  # the backbone outputs at input resolution, so the overpass mask maps 1:1 to tokens
+  grid_h: 256
+  grid_w: 256
+  # one token per along-track column, zero-padded and masked out of the cross-attention
+  mask_token_len: ${model.denoise_image_size.1}
+  # training augmentation: the image rotated by k * 90 deg before the backbone and the
+  # feature map rotated back, so the tokens and the target never see it. Off at val / test.
+  rot90: true
+  backbone:
+    _target_: cloudweaver.model.network.unet_backbone.UnetBackbone
+    embed_dim: ${model.embed_dim}
+    in_channels: 17           # 15 bands + 2 time channels; the overpass mask selects tokens
+    encoder_name: resnet34
+    encoder_weights: null
+    encoder_depth: 5
+    decoder_channels: [256, 128, 64, 32, 32]
+    norm_groups: 4            # GroupNorm in place of every BatchNorm
+    padding_mode: reflect
+
+# the curtain U-Net (cloudweaver/model/network/curtain_unet.py): ResBlocks and one masked
+# cross-attention onto the tokens per layer, at every resolution, no self-attention
+denoiser:
+  _target_: cloudweaver.model.network.curtain_unet.CurtainUNet
+  sample_size: ${model.denoise_image_size}
+  # + the inpainting mask channel (all-zero when there is no context)
+  in_channels: ${eval:'${model.n_gen_channels} + 1'}
+  out_channels: ${model.n_gen_channels}
+  cross_attention_dim: ${model.embed_dim}
+  block_out_channels: [64, 128, 256, 256]
+  layers_per_block: 2
+  heads: 2
+  norm_groups: 4
+
+# Muon on the hidden >= 2D weights, AdamW on the 1D params and `adamw_patterns`
+# (cloudweaver/model/optim.py). Decoupled weight decay p *= 1 - lr * wd, Muon group only.
+optimizer:
+  _target_: cloudweaver.model.optim.MuonAdamW
+  _partial_: true
+  lr: 1e-4
+  weight_decay: 0.1
+  adamw_weight_decay: 0.0
+  momentum: 0.95
+  nesterov: true
+  ns_steps: 5
+  adjust_lr_fn: match_rms_adamw     # Muon's update at AdamW's RMS: both groups share the lr
+  adamw_patterns:                   # a pattern that matches nothing raises
+    - denoiser.conv_in.
+    - denoiser.conv_out.
+    - denoiser.time_embedding.linear_1.
+    - conditioner.backbone.unet.encoder.conv1.
+
+# Stepped on val/loss every epoch, after the linear warmup of `warmup_steps`.
+scheduler:
+  _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+  _partial_: true
+  mode: min
+  factor: 0.5
+  patience: 5
+  threshold: 1e-3
+  threshold_mode: rel
+  cooldown: 2
+  min_lr: 1e-6
+
+# The inverse of the dataset's curtain normalization, for metrics in g m-3.
+target_transform:
+  _target_: cloudweaver.data.transforms.NormalizeCloudSat
+
+# Generated-sample metrics, every `metrics_every_n_epochs` validation epochs (an ODE solve per
+# batch). mae_phys drives checkpointing and early stopping.
+metrics:
+  mae_phys:
+    _target_: cloudweaver.model.metrics.MaskedMAE
+    extractor:
+      _target_: cloudweaver.model.masking.extract_valid_curtain
+      _partial_: true
+      target_transform: ${model.target_transform}
+  mae_phys_incloud:
+    _target_: cloudweaver.model.metrics.MaskedMAE
+    extractor:
+      _target_: cloudweaver.model.masking.extract_valid_curtain
+      _partial_: true
+      channel: 0
+      in_cloud: true
+      target_transform: ${model.target_transform}
+
+instance:
+  _target_: cloudweaver.model.flow_matching_module.Module
+  denoiser: ${model.denoiser}
+  conditioner: ${model.conditioner}
+  optimizer: ${model.optimizer}
+  scheduler: ${model.scheduler}
+  metrics: ${model.metrics}
+  channels: ${model.gen_channels}
+  # training t = sigmoid(N(P_mean, P_std)); the v-loss divides by max(1 - t, t_eps)
+  P_mean: -0.8
+  P_std: 1.0
+  t_eps: 5e-2
+  noise_scale: 0.7
+  # Validation's sampler: Heun 3 steps = 5 denoiser passes. The paper samples Euler 10.
+  sampling_method: heun
+  num_sampling_steps: 3
+  max_val_gen_batches: null
+  # val / test draws seeded per (eval_seed, sample_id): every epoch scores the same draws
+  eval_seed: 0
+  metrics_every_n_epochs: 5
+  warmup_steps: 1000
+  # EMA of the weights, used for all of validation / test and by the released checkpoint
+  ema_decay: 0.9999
+  # Inpainting: with this probability a training sample hands a truncated-exponential
+  # fraction of its columns (mean ~inp_tau_frac) over as clean context. Needed by the
+  # sequential 3D sweep, where every curtain is inpainted from the earlier ones.
+  inpainting_prob: 0.5
+  inp_tau_frac: 0.2
+  # cuDNN's fused attention (it takes the key mask's additive bias); per GPU in hardware/
+  cudnn_sdp: true

@@ -1,0 +1,34 @@
+# Training the released CloudWeaver model (2 GPUs x 16, bf16-mixed; the release is epoch 39).
+#
+#   python -m cloudweaver.train                          # the run, on 2 H100 / A100
+#   python -m cloudweaver.train hardware=a100
+#   python -m cloudweaver.train experiment=subset        # 20k train / 2048 val samples
+#   python -m cloudweaver.train experiment=overfit       # one batch, a sanity check
+#   python -m cloudweaver.train ckpt_path=<run>/checkpoints/last.ckpt   # resume
+defaults:
+  - data: fdl
+  - model: cloudweaver
+  - callbacks: default
+  - logger: wandb
+  - trainer: default
+  - paths: default
+  - hydra: default
+  - _self_
+  - hardware: h100
+  - experiment: null
+
+# Along-track width every curtain is padded to: the one definition of the canvas. It reaches
+# the dataset as `pad_length` and the model as `model.denoise_image_size[1]`, from which the
+# conditioner's `mask_token_len` derives (one conditioning token per along-track column).
+# 416 covers every FDL sample (max raw_W 404, median 293). Changing it changes the model.
+cs_pad_length: 416
+
+task_name: train
+name: cloudweaver
+seed: 2
+train: true
+test: false
+# torch.compile the denoiser and the conditioner backbone (state_dict keys are unchanged)
+compile: true
+ckpt_path: null
+print_config: true

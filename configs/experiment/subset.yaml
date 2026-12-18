@@ -1,0 +1,7 @@
+# @package _global_
+# A 20k-sample train / 2048-sample validation run, for quick comparisons.
+name: cloudweaver_subset
+data:
+  subsets:
+    train: {size: 20000, seed: 0}
+    valid: {size: 2048, seed: 0}

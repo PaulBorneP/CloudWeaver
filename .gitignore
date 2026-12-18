@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# data, checkpoints, run outputs
+/DATA
+/data/
+/checkpoints/
+logs/
+outputs/
+wandb/
+*.ckpt
+
+# editors / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+.env
