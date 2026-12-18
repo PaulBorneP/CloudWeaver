@@ -44,6 +44,14 @@ FULL_DISK_DIR = root / "DATA" / "full_disk"
 SATELLITES = {"MSG1": "Meteosat-8", "MSG2": "Meteosat-9", "MSG3": "Meteosat-10",
               "MSG4": "Meteosat-11"}
 RIM_END_DEG = 78.0          # the PCA panel fades from MAX_SATZ (70°) to black at this viewing angle
+WORDMARK = {"white": root / "assets" / "wordmark_light.png",     # dark lettering
+            "black": root / "assets" / "wordmark_dark.png"}
+# Asterisk brand (asterisk.coop/brand): League Spartan, ink / paper, accents indigo #492ae8, mint #c4ffc2
+STYLE = {"white": {"bg": (255, 255, 255), "text": (0, 0, 0), "note": (60, 60, 60),
+                   "faint": (115, 115, 115), "accent": (73, 42, 232)},
+         "black": {"bg": (0, 0, 0), "text": (255, 255, 255), "note": (200, 200, 200),
+                   "faint": (140, 140, 140), "accent": (196, 255, 194)}}
+BRAND_FONT = Path.home() / ".local" / "share" / "fonts" / "league-spartan" / "LeagueSpartan[wght].ttf"
 FONT = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
 
 
@@ -180,10 +188,10 @@ def rim_fade(satz: np.ndarray) -> np.ndarray:
 
 REMOVE_NAMES = {"none": "global", "satz": "global-nosatz", "satz-sun": "global-nosatz-nosun",
                 "pixel-mean": "global-anomaly"}
-REMOVE_NOTES = {"none": "",
-                "satz": "Viewing-angle trend (quadratic fit) removed before PCA.",
-                "satz-sun": "Viewing-angle and sun-angle trends (regression) removed before PCA.",
-                "pixel-mean": "Each pixel's mean over the day removed before PCA."}
+REMOVE_NOTES = {"none": "PCA 1–3 as RGB, one basis for the day",
+                "satz": "PCA 1–3 as RGB, one basis for the day, viewing-angle trend removed",
+                "satz-sun": "PCA 1–3 as RGB, one basis, viewing- and sun-angle trends removed",
+                "pixel-mean": "PCA 1–3 as RGB, one basis, each pixel's daily mean removed"}
 
 
 def angle_design(satz, sunz=None) -> torch.Tensor:
@@ -277,22 +285,21 @@ def fit(args):
 # ---- frames --------------------------------------------------------------------------------
 def pca_rgb(f: np.ndarray, mask: np.ndarray, fade: np.ndarray, basis: dict, satz, pm,
             sunz=None) -> np.ndarray:
-    """Features [H, W, D] -> residual -> PC1-3 scaled to the basis' colour limits, times the rim
-    `fade` -> uint8 [H, W, 3]."""
+    """Features [H, W, D] -> residual -> PC1-3 scaled to the basis' colour limits -> (uint8
+    [H, W, 3], alpha [H, W]: the rim `fade` on the disk, 0 off it)."""
     H, W, D = f.shape
     x = torch.from_numpy(np.asarray(f, dtype=np.float32).reshape(-1, D))
     r = residual(x, basis, satz.reshape(-1), None if pm is None else np.asarray(pm).reshape(-1, D),
                  None if sunz is None else sunz.reshape(-1))
     p = ((r - basis["mean"]) @ basis["V"]).reshape(H, W, 3)
     rgb = ((p - basis["lo"]) / (basis["hi"] - basis["lo"])).clamp(0, 1).numpy()
-    rgb *= fade[..., None]
-    rgb[~mask] = 0
-    return (rgb * 255).round().astype(np.uint8)
+    return (np.nan_to_num(rgb) * 255).round().astype(np.uint8), fade * mask
 
 
 def satellite_rgb(slot: str, shape: tuple[int, int]) -> np.ndarray:
     """Natural colour (1.6 / 0.8 / 0.6 um) by day, 10.8 um BT (cold = white) by night, blended
-    over the terminator, at `shape` -> uint8 [H, W, 3]. Fixed scales, so frames are comparable.
+    over the terminator, at `shape` -> (uint8 [H, W, 3], alpha [H, W]: 1 on the disk). Fixed
+    scales, so frames are comparable.
     """
     with rasterio.open(FULL_DISK_DIR / slot / "full_disk.tif") as src:
         b = src.read(out_shape=(src.count, *shape), resampling=Resampling.average)
@@ -303,31 +310,56 @@ def satellite_rgb(slot: str, shape: tuple[int, int]) -> np.ndarray:
     night = np.clip((300.0 - b[idx["IR_108"]]) / 100.0, 0, 1)[..., None].repeat(3, -1)
     w = np.clip(cos_sza / 0.15, 0, 1)[..., None]                       # 1 above ~81 deg sun height
     rgb = np.nan_to_num(w * day + (1 - w) * night)
-    return (rgb * 255).round().astype(np.uint8)
+    alpha = np.isfinite(b[idx["IR_108"]]).astype(np.float32)
+    return (rgb * 255).round().astype(np.uint8), alpha
 
 
-def compose(left, right, slot: str, note: str = "") -> Image.Image:
-    """Two square panels on a 1920 x 1080 black frame, with plain labels and the UTC time;
-    `note` (the basis' removal step) goes under the right panel's title."""
-    frame = Image.new("RGB", (1920, 1080), "black")
-    size, top = 880, 120
-    for img, x in ((left, 50), (right, 990)):
-        frame.paste(Image.fromarray(img).resize((size, size), Image.LANCZOS), (x, top))
+def on_background(rgb: np.ndarray, alpha: np.ndarray, bg) -> Image.Image:
+    """Blend onto the background colour before any resize, so the disk edge gets no fringe."""
+    a = alpha[..., None]
+    return Image.fromarray((rgb * a + np.asarray(bg, np.float32) * (1 - a)).round().astype(np.uint8))
+
+
+def font(size: int, weight: int) -> ImageFont.FreeTypeFont:
+    """League Spartan at `weight` (the brand's 300 / 400 / 500), else DejaVu Sans."""
+    if not BRAND_FONT.exists():
+        return ImageFont.truetype(str(FONT), size)
+    f = ImageFont.truetype(str(BRAND_FONT), size)
+    f.set_variation_by_axes([weight])
+    return f
+
+
+def compose(left, right, slot: str, note: str = "", background: str = "white") -> Image.Image:
+    """1920 x 1080, sized to stay readable in a phone feed: the CloudWeaver wordmark as title, a
+    subtitle, two square panels (each (rgb, alpha)) with a label and a sub-label each (`note`
+    under the embeddings), the UTC time in the accent colour, a short caption, and a bar along
+    the bottom for the time of day."""
+    st = STYLE[background]
+    frame = Image.new("RGB", (1920, 1080), st["bg"])
     draw = ImageDraw.Draw(frame)
-    label, small = ImageFont.truetype(str(FONT), 28), ImageFont.truetype(str(FONT), 22)
-    tiny = ImageFont.truetype(str(FONT), 18)
-    draw.text((50, 30), "SEVIRI: natural colour (day), 10.8 µm brightness temperature (night)",
-              font=small, fill="white")
-    draw.text((990, 30), "CloudWeaver conditioning encoder: PCA components 1-3 as RGB",
-              font=small, fill="white")
-    draw.text((990, 64), note, font=tiny, fill=(200, 200, 200))
-    draw.text((990, 90), f"Faded beyond {MAX_SATZ:.0f}° viewing angle (outside the training data).",
-              font=tiny, fill=(130, 130, 130))
     t = scan_end_time(slot)
     sat = SATELLITES.get(slot.split("-")[0], slot.split("-")[0])
-    draw.text((50, 1020), f"{t:%Y-%m-%d %H:%M} UTC", font=label, fill="white")
-    draw.text((1880, 1024), f"{sat} SEVIRI 0° full disk, 15 min scans. One PCA basis for all frames.",
-              font=small, fill=(170, 170, 170), anchor="ra")
+
+    mark = Image.open(WORDMARK[background])
+    mark = mark.resize((round(mark.width * 96 / mark.height), 96), Image.LANCZOS)
+    frame.paste(mark, ((1920 - mark.width) // 2, 18), mark)
+    draw.text((960, 124), f"full-disk pixel embeddings · SEVIRI · {t:%Y-%m-%d}",
+              font=font(44, 400), fill=st["note"], anchor="ma")
+
+    size, top, xs = 730, 276, (200, 990)
+    for (rgb, alpha), x in ((left, xs[0]), (right, xs[1])):
+        frame.paste(on_background(rgb, alpha, st["bg"]).resize((size, size), Image.LANCZOS), (x, top))
+    for x, head, sub_ in ((xs[0], "SEVIRI image", "natural colour by day, 10.8 µm by night"),
+                          (xs[1], "pixel embeddings", note)):
+        draw.text((x + size // 2, 196), head, font=font(36, 500), fill=st["text"], anchor="ma")
+        draw.text((x + size // 2, 240), sub_, font=font(24, 400), fill=st["note"], anchor="ma")
+
+    draw.text((xs[0], 1016), f"{t:%H:%M} UTC", font=font(44, 500), fill=st["accent"])
+    draw.text((xs[1] + size, 1028), f"{sat} · 15-min scans · faded beyond {MAX_SATZ:.0f}° viewing angle",
+              font=font(24, 400), fill=st["faint"], anchor="ra")
+    day = (t.hour * 60 + t.minute) / 1440
+    draw.rectangle((0, 1072, 1919, 1079), fill=tuple((c + b) // 2 for c, b in zip(st["faint"], st["bg"])))
+    draw.rectangle((0, 1072, round(1919 * day), 1079), fill=st["accent"])
     return frame
 
 
@@ -335,7 +367,7 @@ def frames(args):
     cache = cache_dir(args)
     name = basis_name(args)
     basis = torch.load(cache / "bases" / f"{name}.pt")
-    out = cache / "frames" / name
+    out = cache / "frames" / out_name(args)
     out.mkdir(parents=True, exist_ok=True)
     slots = [s for s in basis["slots"] if args.match in s]
     satz = None
@@ -348,7 +380,7 @@ def frames(args):
         sunz = solar_zenith(slot, mask.shape) if basis["remove"] == "satz-sun" else None
         frame = compose(satellite_rgb(slot, mask.shape),
                         pca_rgb(f, mask, fade, basis, satz, pm, sunz), slot,
-                        REMOVE_NOTES[basis["remove"]])
+                        REMOVE_NOTES[basis["remove"]], args.background)
         frame.save(out / f"frame_{i:03d}.png")
         print(f"{out / f'frame_{i:03d}.png'} ({slot})", flush=True)
 
@@ -357,9 +389,9 @@ def frames(args):
 def video(args):
     """frame_###.png -> H.264 MP4, yuv420p (plays in browsers and on LinkedIn)."""
     cache = cache_dir(args)
-    mp4 = cache / f"{basis_name(args)}.mp4"
+    mp4 = cache / f"{out_name(args)}.mp4"
     subprocess.run([args.ffmpeg, "-y", "-loglevel", "error", "-framerate", str(args.fps),
-                    "-i", str(cache / "frames" / basis_name(args) / "frame_%03d.png"),
+                    "-i", str(cache / "frames" / out_name(args) / "frame_%03d.png"),
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "slow",
                     "-movflags", "+faststart", str(mp4)], check=True)
     print(f"wrote {mp4}")
@@ -369,6 +401,11 @@ def video(args):
 def basis_name(args) -> str:
     """--name, else the default for --remove (global, global-nosatz, global-anomaly)."""
     return args.name or REMOVE_NAMES[args.remove]
+
+
+def out_name(args) -> str:
+    """Frames / video name: the basis name, + "-white" on a white background."""
+    return basis_name(args) + ("-white" if args.background == "white" else "")
 
 
 def cache_dir(args) -> Path:
@@ -395,6 +432,8 @@ def parse_args():
     p.add_argument("--n-per-slot", type=int, default=20_000, help="fit: pixels sampled per slot")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--fps", type=int, default=12)
+    p.add_argument("--background", choices=list(STYLE), default="white",
+                   help="frames / video: white (wordmark_light) or black (wordmark_dark)")
     # the system build: a conda env can put its own ffmpeg first on PATH, built without libopenh264
     p.add_argument("--ffmpeg", default="/usr/bin/ffmpeg", help="video: the ffmpeg binary")
     return p.parse_args()
