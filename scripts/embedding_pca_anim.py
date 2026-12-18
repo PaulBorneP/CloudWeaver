@@ -46,11 +46,13 @@ SATELLITES = {"MSG1": "Meteosat-8", "MSG2": "Meteosat-9", "MSG3": "Meteosat-10",
 RIM_END_DEG = 78.0          # the PCA panel fades from MAX_SATZ (70°) to black at this viewing angle
 WORDMARK = {"white": root / "assets" / "wordmark_light.png",     # dark lettering
             "black": root / "assets" / "wordmark_dark.png"}
-# Asterisk brand (asterisk.coop/brand): League Spartan, ink / paper, accents indigo #492ae8, mint #c4ffc2
 STYLE = {"white": {"bg": (255, 255, 255), "text": (0, 0, 0), "note": (60, 60, 60),
-                   "faint": (115, 115, 115), "accent": (73, 42, 232)},
+                   "faint": (115, 115, 115)},
          "black": {"bg": (0, 0, 0), "text": (255, 255, 255), "note": (200, 200, 200),
-                   "faint": (140, 140, 140), "accent": (196, 255, 194)}}
+                   "faint": (140, 140, 140)}}
+# --style asterisk (asterisk.coop/brand): League Spartan, accents indigo #492ae8 on white, mint
+# #c4ffc2 on black. --style neutral: DejaVu Sans, accents in the text colour.
+ACCENT = {"white": (73, 42, 232), "black": (196, 255, 194)}
 BRAND_FONT = Path.home() / ".local" / "share" / "fonts" / "league-spartan" / "LeagueSpartan[wght].ttf"
 FONT = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
 
@@ -320,43 +322,50 @@ def on_background(rgb: np.ndarray, alpha: np.ndarray, bg) -> Image.Image:
     return Image.fromarray((rgb * a + np.asarray(bg, np.float32) * (1 - a)).round().astype(np.uint8))
 
 
-def font(size: int, weight: int) -> ImageFont.FreeTypeFont:
-    """League Spartan at `weight` (the brand's 300 / 400 / 500), else DejaVu Sans."""
-    if not BRAND_FONT.exists():
-        return ImageFont.truetype(str(FONT), size)
+def font(size: int, weight: int, style: str = "neutral") -> ImageFont.FreeTypeFont:
+    """League Spartan at `weight` (300 / 400 / 500) with --style asterisk if installed, else
+    DejaVu Sans (bold from weight 500)."""
+    if style != "asterisk" or not BRAND_FONT.exists():
+        name = "DejaVuSans-Bold.ttf" if weight >= 500 else "DejaVuSans.ttf"
+        return ImageFont.truetype(str(FONT.with_name(name)), size)
     f = ImageFont.truetype(str(BRAND_FONT), size)
     f.set_variation_by_axes([weight])
     return f
 
 
-def compose(left, right, slot: str, note: str = "", background: str = "white") -> Image.Image:
+def compose(left, right, slot: str, note: str = "", background: str = "white",
+            style: str = "neutral") -> Image.Image:
     """1920 x 1080, sized to stay readable in a phone feed: the CloudWeaver wordmark as title, a
     subtitle, two square panels (each (rgb, alpha)) with a label and a sub-label each (`note`
     under the embeddings), the UTC time in the accent colour, a short caption, and a bar along
     the bottom for the time of day."""
-    st = STYLE[background]
+    st = dict(STYLE[background])
+    st["accent"] = ACCENT[background] if style == "asterisk" else st["text"]
     frame = Image.new("RGB", (1920, 1080), st["bg"])
     draw = ImageDraw.Draw(frame)
     t = scan_end_time(slot)
+
+    def f(size, weight):
+        return font(size, weight, style)
     sat = SATELLITES.get(slot.split("-")[0], slot.split("-")[0])
 
     mark = Image.open(WORDMARK[background])
     mark = mark.resize((round(mark.width * 96 / mark.height), 96), Image.LANCZOS)
     frame.paste(mark, ((1920 - mark.width) // 2, 18), mark)
     draw.text((960, 124), f"full-disk pixel embeddings · SEVIRI · {t:%Y-%m-%d}",
-              font=font(44, 400), fill=st["note"], anchor="ma")
+              font=f(44, 400), fill=st["note"], anchor="ma")
 
     size, top, xs = 730, 276, (200, 990)
     for (rgb, alpha), x in ((left, xs[0]), (right, xs[1])):
         frame.paste(on_background(rgb, alpha, st["bg"]).resize((size, size), Image.LANCZOS), (x, top))
     for x, head, sub_ in ((xs[0], "SEVIRI image", "natural colour by day, 10.8 µm by night"),
                           (xs[1], "pixel embeddings", note)):
-        draw.text((x + size // 2, 196), head, font=font(36, 500), fill=st["text"], anchor="ma")
-        draw.text((x + size // 2, 240), sub_, font=font(24, 400), fill=st["note"], anchor="ma")
+        draw.text((x + size // 2, 196), head, font=f(36, 500), fill=st["text"], anchor="ma")
+        draw.text((x + size // 2, 240), sub_, font=f(24, 400), fill=st["note"], anchor="ma")
 
-    draw.text((xs[0], 1016), f"{t:%H:%M} UTC", font=font(44, 500), fill=st["accent"])
+    draw.text((xs[0], 1016), f"{t:%H:%M} UTC", font=f(44, 500), fill=st["accent"])
     draw.text((xs[1] + size, 1028), f"{sat} · 15-min scans · faded beyond {MAX_SATZ:.0f}° viewing angle",
-              font=font(24, 400), fill=st["faint"], anchor="ra")
+              font=f(24, 400), fill=st["faint"], anchor="ra")
     day = (t.hour * 60 + t.minute) / 1440
     draw.rectangle((0, 1072, 1919, 1079), fill=tuple((c + b) // 2 for c, b in zip(st["faint"], st["bg"])))
     draw.rectangle((0, 1072, round(1919 * day), 1079), fill=st["accent"])
@@ -380,7 +389,7 @@ def frames(args):
         sunz = solar_zenith(slot, mask.shape) if basis["remove"] == "satz-sun" else None
         frame = compose(satellite_rgb(slot, mask.shape),
                         pca_rgb(f, mask, fade, basis, satz, pm, sunz), slot,
-                        REMOVE_NOTES[basis["remove"]], args.background)
+                        REMOVE_NOTES[basis["remove"]], args.background, args.style)
         frame.save(out / f"frame_{i:03d}.png")
         print(f"{out / f'frame_{i:03d}.png'} ({slot})", flush=True)
 
@@ -404,8 +413,9 @@ def basis_name(args) -> str:
 
 
 def out_name(args) -> str:
-    """Frames / video name: the basis name, + "-white" on a white background."""
-    return basis_name(args) + ("-white" if args.background == "white" else "")
+    """Frames / video name: the basis name, + "-white" on white, + "-asterisk" in that style."""
+    return (basis_name(args) + ("-white" if args.background == "white" else "")
+            + ("-asterisk" if args.style == "asterisk" else ""))
 
 
 def cache_dir(args) -> Path:
@@ -434,6 +444,9 @@ def parse_args():
     p.add_argument("--fps", type=int, default=12)
     p.add_argument("--background", choices=list(STYLE), default="white",
                    help="frames / video: white (wordmark_light) or black (wordmark_dark)")
+    p.add_argument("--style", choices=["neutral", "asterisk"], default="neutral",
+                   help="frames / video: plain, or the Asterisk Labs brand (League Spartan, "
+                        "indigo / mint accents)")
     # the system build: a conda env can put its own ffmpeg first on PATH, built without libopenh264
     p.add_argument("--ffmpeg", default="/usr/bin/ffmpeg", help="video: the ffmpeg binary")
     return p.parse_args()
