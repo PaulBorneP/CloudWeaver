@@ -16,8 +16,9 @@ from scipy.ndimage import distance_transform_edt
 
 pytest.importorskip("pyproj", reason="the full-disk geometry needs `uv sync --extra fulldisk`")
 
+from cloudweaver.data.constants import BAND_MAPPING
 from cloudweaver.data.full_disk import (TILE, angle_bands, dataset_coverage, fdl_date, scan_end_time,
-                                tile_grid, tile_waves)
+                                tile_grid, tile_sample, tile_waves)
 from cloudweaver.evaluate.fm_full_disk import plan
 from cloudweaver.model.curtain_probe import CurtainProbe
 
@@ -29,6 +30,16 @@ needs_fdl = pytest.mark.skipif(not PARQUET.exists(), reason="no local FDL data")
 
 
 # ---- the format -----------------------------------------------------------------------------
+def test_tile_sample_reorders_bands_like_fdl_dataset():
+    """Band i of the full-disk tif holds i: the sample's channels come out in BAND_MAPPING order
+    (the order FDLDataset reads a geo_patch.tif in), the overpass mask last."""
+    bands = np.arange(16, dtype=np.float32)[:, None, None] * np.ones((16, 4, 4), np.float32)
+    s = tile_sample(bands, "2018-11-30 11:42:42")
+    assert s["image"].shape == (15, 4, 4)
+    assert s["image"][:, 0, 0].tolist() == BAND_MAPPING[:-1]
+    assert s["overpass_mask"][0, 0] == BAND_MAPPING[-1]
+
+
 @needs_fdl
 def test_fdl_date_reproduces_stac_time_start():
     df = pd.read_parquet(PARQUET, columns=["cloud3d:geostationary_id", "stac:time_start"])
