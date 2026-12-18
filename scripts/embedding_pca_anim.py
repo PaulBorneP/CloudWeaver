@@ -1,4 +1,4 @@
-"""PCA animations of the conditioning encoder's features over SEVIRI full disks.
+"""PCA animations of the conditioning encoder's features over SEVIRI full disks or crops.
 
     full_disk.tif per slot (scripts/fdl_full_disk.py)
       -> embed : encoder features stitched over the disk (GPU), 2x2-averaged, fp16
@@ -15,6 +15,12 @@ averaged to half resolution for the cache.
     python scripts/embedding_pca_anim.py fit    --date 2018-11-30
     python scripts/embedding_pca_anim.py frames --date 2018-11-30
     python scripts/embedding_pca_anim.py video  --date 2018-11-30
+
+A crop (fdl_full_disk.py --bbox) over several days, at full resolution, panels stacked:
+
+    python scripts/embedding_pca_anim.py embed  --input-dir DATA/uk_2026-10 \
+        --date 2026-10-20:2026-10-26 --cache DATA/embeddings/uk_2026-10 --scale 1
+    python scripts/embedding_pca_anim.py frames ... --layout wide --fade none --place "UK"
 """
 
 import pyrootutils
@@ -24,6 +30,7 @@ root = pyrootutils.setup_root(__file__, indicator=[".git"], pythonpath=True, dot
 import argparse
 import subprocess
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import hydra
@@ -37,10 +44,9 @@ from rasterio.enums import Resampling
 
 from cloudweaver.data.constants import BAND_MAPPING
 from cloudweaver.data.full_disk import (CHANNELS, MAX_SATZ, SATZ, SUNZ, TILE, fdl_date,
-                                        scan_end_time, tile_grid)
+                                        scan_end_time)
 from cloudweaver.evaluate.common import load_model
 
-FULL_DISK_DIR = root / "DATA" / "full_disk"
 SATELLITES = {"MSG1": "Meteosat-8", "MSG2": "Meteosat-9", "MSG3": "Meteosat-10",
               "MSG4": "Meteosat-11"}
 RIM_END_DEG = 78.0          # the PCA panel fades from MAX_SATZ (70°) to black at this viewing angle
@@ -58,12 +64,25 @@ FONT = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
 
 
 # ---- slots and inputs ----------------------------------------------------------------------
-def find_slots(date: str) -> list[str]:
-    """Product ids under DATA/full_disk with a converted tif whose scan ends on `date`, in time order."""
-    day = date.replace("-", "")
-    slots = [p.parent.name for p in FULL_DISK_DIR.glob("*/full_disk.tif")
-             if scan_end_time(p.parent.name).strftime("%Y%m%d") == day]
+def find_slots(input_dir: Path, dates: str) -> list[str]:
+    """Product ids under `input_dir` with a converted tif whose scan ends on `dates` (one day, or
+    an inclusive range FIRST:LAST), in time order. ISO dates compare correctly as strings."""
+    first, _, last = dates.partition(":")
+    slots = [p.parent.name for p in input_dir.glob("*/full_disk.tif")
+             if first <= scan_end_time(p.parent.name).strftime("%Y-%m-%d") <= (last or first)]
     return sorted(slots, key=scan_end_time)
+
+
+def tif_path(args, slot: str) -> Path:
+    """The slot's converted tif under --input-dir."""
+    return Path(args.input_dir) / slot / "full_disk.tif"
+
+
+def date_range(dates: str) -> tuple[datetime, datetime]:
+    """--date (one day or FIRST:LAST) -> (first day 00:00, the day after the last 00:00)."""
+    first, _, last = dates.partition(":")
+    return (datetime.strptime(first, "%Y-%m-%d"),
+            datetime.strptime(last or first, "%Y-%m-%d") + timedelta(days=1))
 
 
 def image_transforms(cfg, h: int, w: int):
@@ -87,15 +106,15 @@ def image_transforms(cfg, h: int, w: int):
 class DiskInputs(torch.utils.data.Dataset):
     """Slot -> (slot, model input [17, H, W] float32, on-disk mask [H, W]), read in a worker."""
 
-    def __init__(self, slots: list[str], cfg):
-        self.slots, self.cfg = slots, cfg
+    def __init__(self, slots: list[str], cfg, input_dir: Path):
+        self.slots, self.cfg, self.input_dir = slots, cfg, input_dir
 
     def __len__(self):
         return len(self.slots)
 
     def __getitem__(self, i):
         slot = self.slots[i]
-        with rasterio.open(FULL_DISK_DIR / slot / "full_disk.tif") as src:
+        with rasterio.open(self.input_dir / slot / "full_disk.tif") as src:
             bands = src.read()                                         # [16, H, W] FDL band order
         on = np.isfinite(bands[: len(CHANNELS)]).all(0)
         tf = image_transforms(self.cfg, *on.shape)
@@ -105,6 +124,16 @@ class DiskInputs(torch.utils.data.Dataset):
 
 
 # ---- embed ---------------------------------------------------------------------------------
+def window_positions(on: np.ndarray, stride: int) -> list[tuple[int, int]]:
+    """Top-left corners of the windows that touch `on`: every `stride` px, plus one flush with the
+    bottom and right edges when the grid does not reach them (a crop; the full disk, 3712 =
+    256 + 27 * 128, is covered exactly)."""
+    H, W = on.shape
+    rows = sorted({*range(0, H - TILE + 1, stride), H - TILE})
+    cols = sorted({*range(0, W - TILE + 1, stride), W - TILE})
+    return [(r, c) for r in rows for c in cols if on[r:r + TILE, c:c + TILE].any()]
+
+
 @torch.no_grad()
 def disk_features(conditioner, image, on, stride: int, batch: int) -> torch.Tensor:
     """Encoder features over the whole disk -> [D, H, W] float32 on the GPU.
@@ -117,7 +146,7 @@ def disk_features(conditioner, image, on, stride: int, batch: int) -> torch.Tens
     den = torch.zeros(H, W, device=image.device)
     ramp = torch.sin(torch.pi * (torch.arange(TILE, device=image.device) + 0.5) / TILE) ** 2
     weight = ramp[:, None] * ramp[None, :]
-    pos = [(r, c) for _, _, r, c in tile_grid(on.cpu().numpy(), stride, partial=True)]
+    pos = window_positions(on.cpu().numpy(), stride)
     for lo in range(0, len(pos), batch):
         chunk = pos[lo:lo + batch]
         x = torch.stack([image[:, r:r + TILE, c:c + TILE] for r, c in chunk])
@@ -139,22 +168,27 @@ def halve(feat: torch.Tensor, on: torch.Tensor) -> tuple[np.ndarray, np.ndarray]
     return f.half().cpu().numpy(), mask.cpu().numpy()
 
 
+def full(feat: torch.Tensor, on: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
+    """No averaging: ([H, W, D] fp16, zero off the disk; mask [H, W] bool)."""
+    return (feat.permute(1, 2, 0) * on[..., None]).half().cpu().numpy(), on.cpu().numpy()
+
+
 def embed(args):
     cache = cache_dir(args)
-    slots = [s for s in find_slots(args.date) if args.match in s]
+    slots = [s for s in find_slots(Path(args.input_dir), args.date) if args.match in s]
     todo = [s for s in slots if args.overwrite or not (cache / f"{s}.npy").exists()]
     print(f"{len(slots)} slots on {args.date}, {len(todo)} to embed -> {cache}", flush=True)
     if not todo:
         return
     cfg, model, _ = load_model(device="cuda")
-    loader = torch.utils.data.DataLoader(DiskInputs(todo, cfg), batch_size=None,
+    loader = torch.utils.data.DataLoader(DiskInputs(todo, cfg, Path(args.input_dir)), batch_size=None,
                                          num_workers=min(args.workers, len(todo)),
                                          pin_memory=True, prefetch_factor=2)
     for slot, image, on in loader:
         t0 = time.time()
         image, on = image.cuda(non_blocking=True), on.cuda(non_blocking=True)
         feat = disk_features(model.conditioner, image, on, args.stride, args.batch)
-        f, mask = halve(feat, on)
+        f, mask = halve(feat, on) if args.scale == 2 else full(feat, on)
         np.save(cache / f"{slot}.npy", f)
         np.save(cache / f"{slot}.mask.npy", mask)
         print(f"{slot}: {f.shape} in {time.time() - t0:.1f}s, "
@@ -167,20 +201,20 @@ def load_cached(cache: Path, slot: str) -> tuple[np.ndarray, np.ndarray]:
     return np.load(cache / f"{slot}.npy", mmap_mode="r"), np.load(cache / f"{slot}.mask.npy")
 
 
-def read_band(slot: str, band: int, shape: tuple[int, int]) -> np.ndarray:
-    """Band `band` (0-based, FDL order) of the slot's tif, averaged to `shape`."""
-    with rasterio.open(FULL_DISK_DIR / slot / "full_disk.tif") as src:
+def read_band(tif: Path, band: int, shape: tuple[int, int]) -> np.ndarray:
+    """Band `band` (0-based, FDL order) of a slot's tif, averaged to `shape`."""
+    with rasterio.open(tif) as src:
         return src.read(band + 1, out_shape=shape, resampling=Resampling.average)
 
 
-def satellite_zenith(slot: str, shape: tuple[int, int]) -> np.ndarray:
+def satellite_zenith(tif: Path, shape: tuple[int, int]) -> np.ndarray:
     """Satellite zenith angle [deg] at `shape` (fixed geometry: the same for every 0° slot)."""
-    return read_band(slot, SATZ, shape)
+    return read_band(tif, SATZ, shape)
 
 
-def solar_zenith(slot: str, shape: tuple[int, int]) -> np.ndarray:
+def solar_zenith(tif: Path, shape: tuple[int, int]) -> np.ndarray:
     """Solar zenith angle [deg] at `shape` (changes every slot)."""
-    return read_band(slot, SUNZ, shape)
+    return read_band(tif, SUNZ, shape)
 
 
 def rim_fade(satz: np.ndarray) -> np.ndarray:
@@ -190,8 +224,8 @@ def rim_fade(satz: np.ndarray) -> np.ndarray:
 
 REMOVE_NAMES = {"none": "global", "satz": "global-nosatz", "satz-sun": "global-nosatz-nosun",
                 "pixel-mean": "global-anomaly"}
-REMOVE_NOTES = {"none": "PCA 1–3 as RGB, one basis for the day",
-                "satz": "PCA 1–3 as RGB, one basis for the day, viewing-angle trend removed",
+REMOVE_NOTES = {"none": "PCA 1–3 as RGB, one basis for all frames",
+                "satz": "PCA 1–3 as RGB, one basis for all frames, viewing-angle trend removed",
                 "satz-sun": "PCA 1–3 as RGB, one basis, viewing- and sun-angle trends removed",
                 "pixel-mean": "PCA 1–3 as RGB, one basis, each pixel's daily mean removed"}
 
@@ -241,14 +275,14 @@ def fit(args):
     first takes out the viewing-angle trend or each pixel's daily mean.
     """
     cache = cache_dir(args)
-    slots = [s for s in find_slots(args.date) if (cache / f"{s}.npy").exists()]
+    slots = [s for s in find_slots(Path(args.input_dir), args.date) if (cache / f"{s}.npy").exists()]
     rng = np.random.default_rng(args.seed)
     xs, zs, us, pms = [], [], [], []
     satz = pm = None
     for slot in slots:
         f, mask = load_cached(cache, slot)
         if satz is None:
-            satz = satellite_zenith(slot, mask.shape)
+            satz = satellite_zenith(tif_path(args, slot), mask.shape)
             pm = pixel_mean(cache, slots) if args.remove == "pixel-mean" else None
         rows, cols = np.nonzero(mask & (satz <= MAX_SATZ))
         pick = np.sort(rng.choice(len(rows), min(args.n_per_slot, len(rows)), replace=False))
@@ -256,7 +290,7 @@ def fit(args):
         xs.append(torch.from_numpy(np.asarray(f[r, c], dtype=np.float32)))
         zs.append(satz[r, c])
         if args.remove == "satz-sun":
-            us.append(solar_zenith(slot, mask.shape)[r, c])
+            us.append(solar_zenith(tif_path(args, slot), mask.shape)[r, c])
         if pm is not None:
             pms.append(np.asarray(pm[r, c]))
     X, Z = torch.cat(xs), np.concatenate(zs)
@@ -298,12 +332,12 @@ def pca_rgb(f: np.ndarray, mask: np.ndarray, fade: np.ndarray, basis: dict, satz
     return (np.nan_to_num(rgb) * 255).round().astype(np.uint8), fade * mask
 
 
-def satellite_rgb(slot: str, shape: tuple[int, int]) -> np.ndarray:
+def satellite_rgb(tif: Path, shape: tuple[int, int]) -> np.ndarray:
     """Natural colour (1.6 / 0.8 / 0.6 um) by day, 10.8 um BT (cold = white) by night, blended
     over the terminator, at `shape` -> (uint8 [H, W, 3], alpha [H, W]: 1 on the disk). Fixed
     scales, so frames are comparable.
     """
-    with rasterio.open(FULL_DISK_DIR / slot / "full_disk.tif") as src:
+    with rasterio.open(tif) as src:
         b = src.read(out_shape=(src.count, *shape), resampling=Resampling.average)
     idx = {c: i for i, c in enumerate(CHANNELS)}
     cos_sza = np.cos(np.radians(b[SUNZ]))
@@ -372,6 +406,64 @@ def compose(left, right, slot: str, note: str = "", background: str = "white",
     return frame
 
 
+def compose_wide(top, bottom, slot: str, note: str, period: tuple[datetime, datetime],
+                 place: str = "", faded: bool = False, background: str = "white",
+                 style: str = "neutral") -> Image.Image:
+    """1920 x 1080 for a wide crop: two 1300 x 430 panels (each (rgb, alpha)) stacked on the left,
+    each labelled in a box in its top-left corner; a 500 px column on the right with the wordmark,
+    subtitle, `period`, the date and UTC time in the accent colour, and a bar over `period` with
+    one segment per day. The panel size leaves the column wide enough for a 62 px wordmark."""
+    st = dict(STYLE[background])
+    st["accent"] = ACCENT[background] if style == "asterisk" else st["text"]
+    frame = Image.new("RGB", (1920, 1080), st["bg"])
+    draw = ImageDraw.Draw(frame)
+    t = scan_end_time(slot)
+    sat = SATELLITES.get(slot.split("-")[0], slot.split("-")[0])
+
+    def f(size, weight):
+        return font(size, weight, style)
+
+    pw, ph, x, ys = 1300, 430, 40, (90, 544)
+    for (rgb, alpha), y, head, sub_ in (
+            (top, ys[0], "SEVIRI image", "natural colour by day, 10.8 µm by night"),
+            (bottom, ys[1], "pixel embeddings", note)):
+        frame.paste(on_background(rgb, alpha, st["bg"]).resize((pw, ph), Image.LANCZOS), (x, y))
+        w = max(draw.textlength(head, font=f(30, 500)), draw.textlength(sub_, font=f(20, 400)))
+        draw.rectangle((x + 12, y + 12, x + 12 + w + 24, y + 12 + 76), fill=st["bg"])
+        draw.text((x + 24, y + 20), head, font=f(30, 500), fill=st["text"])
+        draw.text((x + 24, y + 58), sub_, font=f(20, 400), fill=st["note"])
+    caption = f"{sat} · 15-min scans · full resolution" + (
+        f" · faded beyond {MAX_SATZ:.0f}° viewing angle" if faded else "")
+    draw.text((x + pw, ys[1] + ph + 14), caption, font=f(22, 400), fill=st["faint"], anchor="ra")
+
+    cx, cw = 1380, 500
+    mark = Image.open(WORDMARK[background])
+    mark = mark.resize((cw, round(mark.height * cw / mark.width)), Image.LANCZOS)
+    frame.paste(mark, (cx, ys[0]), mark)
+    start, end = period
+    last = end - timedelta(days=1)
+    span = (f"{start:%-d}–{last:%-d %b %Y}" if start.month == last.month
+            else f"{start:%-d %b}–{last:%-d %b %Y}") if last > start else f"{start:%-d %b %Y}"
+    draw.text((cx, 186), "pixel embeddings", font=f(40, 500), fill=st["text"])
+    draw.text((cx, 238), f"SEVIRI · {place}" if place else "SEVIRI", font=f(30, 400), fill=st["note"])
+    draw.text((cx, 278), span, font=f(30, 400), fill=st["note"])
+
+    draw.text((cx, 560), f"{t:%a %-d %b}", font=f(48, 500), fill=st["text"])
+    draw.text((cx, 620), f"{t:%H:%M} UTC", font=f(72, 500), fill=st["accent"])
+    days = (end - start).days
+    by, bh = 740, 14
+    frac = min(max((t.replace(tzinfo=None) - start) / (end - start), 0.0), 1.0)
+    draw.rectangle((cx, by, cx + cw, by + bh), fill=tuple((c + b) // 2 for c, b in zip(st["faint"], st["bg"])))
+    draw.rectangle((cx, by, cx + round(cw * frac), by + bh), fill=st["accent"])
+    for d in range(days):
+        x0 = cx + cw * d / days
+        if d:
+            draw.line((x0, by - 4, x0, by + bh + 4), fill=st["bg"], width=3)
+        draw.text((x0 + cw / days / 2, by + bh + 10), f"{start + timedelta(days=d):%a}",
+                  font=f(20, 400), fill=st["faint"], anchor="ma")
+    return frame
+
+
 def frames(args):
     cache = cache_dir(args)
     name = basis_name(args)
@@ -383,13 +475,18 @@ def frames(args):
     pm = np.load(cache / "pixel_mean.npy") if basis["remove"] == "pixel-mean" else None
     for i, slot in enumerate(slots):
         f, mask = load_cached(cache, slot)
+        tif = tif_path(args, slot)
         if satz is None:
-            satz = satellite_zenith(slot, mask.shape)
-            fade = rim_fade(satz)
-        sunz = solar_zenith(slot, mask.shape) if basis["remove"] == "satz-sun" else None
-        frame = compose(satellite_rgb(slot, mask.shape),
-                        pca_rgb(f, mask, fade, basis, satz, pm, sunz), slot,
-                        REMOVE_NOTES[basis["remove"]], args.background, args.style)
+            satz = satellite_zenith(tif, mask.shape)
+            fade = rim_fade(satz) if args.fade == "rim" else np.ones_like(satz)
+        sunz = solar_zenith(tif, mask.shape) if basis["remove"] == "satz-sun" else None
+        panels = (satellite_rgb(tif, mask.shape), pca_rgb(f, mask, fade, basis, satz, pm, sunz))
+        note = REMOVE_NOTES[basis["remove"]]
+        if args.layout == "wide":
+            frame = compose_wide(*panels, slot, note, date_range(args.date), args.place,
+                                 args.fade == "rim", args.background, args.style)
+        else:
+            frame = compose(*panels, slot, note, args.background, args.style)
         frame.save(out / f"frame_{i:03d}.png")
         print(f"{out / f'frame_{i:03d}.png'} ({slot})", flush=True)
 
@@ -419,7 +516,7 @@ def out_name(args) -> str:
 
 
 def cache_dir(args) -> Path:
-    d = Path(args.cache) if args.cache else root / "DATA" / "embeddings" / args.date
+    d = Path(args.cache) if args.cache else root / "DATA" / "embeddings" / args.date.replace(":", "_")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -428,7 +525,10 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("step", choices=["embed", "fit", "frames", "video"])
-    p.add_argument("--date", required=True, help="UTC day, YYYY-MM-DD")
+    p.add_argument("--date", required=True,
+                   help="UTC day YYYY-MM-DD, or an inclusive range YYYY-MM-DD:YYYY-MM-DD")
+    p.add_argument("--input-dir", default=str(root / "DATA" / "full_disk"),
+                   help="folder of <slot>/full_disk.tif (fdl_full_disk.py --out-root)")
     p.add_argument("--cache", default=None, help="default: DATA/embeddings/<date>")
     p.add_argument("--match", default="", help="only slots whose id contains this (e.g. 124242)")
     p.add_argument("--remove", choices=list(REMOVE_NAMES), default="none",
@@ -437,11 +537,18 @@ def parse_args():
                    help="basis name (fit / frames / video); default from --remove")
     p.add_argument("--overwrite", action="store_true", help="embed: redo cached slots")
     p.add_argument("--stride", type=int, default=128, help="embed: window stride, px")
+    p.add_argument("--scale", type=int, choices=[1, 2], default=2,
+                   help="embed: 2 = cache 2x2-averaged features, 1 = full resolution")
     p.add_argument("--batch", type=int, default=64, help="embed: windows per forward pass")
     p.add_argument("--workers", type=int, default=4, help="embed: tif-reading processes")
     p.add_argument("--n-per-slot", type=int, default=20_000, help="fit: pixels sampled per slot")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--fps", type=int, default=12)
+    p.add_argument("--layout", choices=["disk", "wide"], default="disk",
+                   help="frames: square panels side by side, or wide panels stacked (a crop)")
+    p.add_argument("--fade", choices=["rim", "none"], default="rim",
+                   help=f"frames: fade the embeddings beyond {MAX_SATZ:.0f}° viewing angle, or not")
+    p.add_argument("--place", default="", help="frames, wide layout: region name in the subtitle")
     p.add_argument("--background", choices=list(STYLE), default="white",
                    help="frames / video: white (wordmark_light) or black (wordmark_dark)")
     p.add_argument("--style", choices=["neutral", "asterisk"], default="neutral",
