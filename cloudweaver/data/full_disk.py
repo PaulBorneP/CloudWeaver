@@ -100,7 +100,7 @@ def angle_bands(lat, lon, scan_end_utc):
 # ---- tiles -------------------------------------------------------------------------------------
 def tile_sample(bands, date):
     """One [16, TILE, TILE] window of the full-disk tif -> an `FDLDataset` sample without a curtain."""
-    img = bands[BAND_MAPPING["MSG"]]
+    img = bands[BAND_MAPPING]
     return {"image": img[:-1].astype(np.float32), "overpass_mask": img[-1].astype(np.float32),
             "date": date, "satellite": "MSG"}
 
