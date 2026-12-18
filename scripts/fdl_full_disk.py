@@ -2,7 +2,9 @@
 if its output exists):
 
 1. download the Level 1.5 native file from the EUMETSAT Data Store (`eumdac`; `EUMDAC_KEY` /
-   `EUMDAC_SECRET` in `.env` or the environment, https://api.eumetsat.int/api-key/);
+   `EUMDAC_SECRET` in `.env` or the environment, https://api.eumetsat.int/api-key/), or with
+   `--source dedl` from Destination Earth's Data Lake (the same product ids, as a ZIP holding the
+   `.nat`; a DestinE login as `DESP_USERNAME` / `DESP_PASSWORD`, https://platform.destine.eu);
 2. convert it to `full_disk.tif`: 3712 x 3712, 16 float32 bands in FDL order, NaN off the disk,
    on the FDL tiles' geos grid (`cloudweaver/data/full_disk.py`);
 3. check: every FDL tile of the slot, cut out of the full disk, against the tile (`check.json`).
@@ -24,12 +26,14 @@ import json
 import os
 import shutil
 import warnings
+import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import rasterio
+import requests
 from rasterio.transform import Affine
 from rasterio.windows import Window
 
@@ -49,10 +53,19 @@ def parse_args():
     g.add_argument("--slot", default=None, help=f"Data Store product id (default {DEFAULT_SLOT})")
     g.add_argument("--time", default=None,
                    help="UTC time, ISO format: the slot whose scan ends nearest to it")
+    p.add_argument("--source", choices=["eumetsat", "dedl"], default="eumetsat",
+                   help="where to download from: the EUMETSAT Data Store or the DestinE Data Lake")
     p.add_argument("--fdl-dir", default=os.environ.get("FDL_DIR",
                                                        str(root / "DATA" / "FDL" / "finetune" / "msg")),
                    help="the FDL MSG folder, for --check against its tiles of the same slot")
-    p.add_argument("--out-dir", default=None, help="default: DATA/full_disk/<slot>")
+    p.add_argument("--out-dir", default=None, help="default: <out-root>/<slot>")
+    p.add_argument("--out-root", default=str(root / "DATA" / "full_disk"),
+                   help="parent of the per-slot folders (when --out-dir is not given)")
+    p.add_argument("--bbox", type=float, nargs=4, default=None,
+                   metavar=("LON0", "LAT0", "LON1", "LAT1"),
+                   help="keep only the pixels' bounding box of this lon/lat box (a crop, not the disk)")
+    p.add_argument("--drop-nat", action="store_true",
+                   help="delete the downloaded .nat once the tif is written")
     p.add_argument("--overwrite", action="store_true", help="re-convert an existing full_disk.tif")
     p.add_argument("--no-check", action="store_true")
     return p.parse_args()
@@ -94,8 +107,78 @@ def download(slot, out_dir):
     return nat
 
 
-def convert(nat, slot, tif):
-    """Native file -> full_disk.tif, 16 bands in `BANDS` order."""
+# ---- the DestinE Data Lake (HDA STAC API) --------------------------------------------------
+HDA = "https://hda.data.destination-earth.eu/stac/v2"
+HDA_COLLECTION = "EO.EUM.DAT.MSG.HRSEVIRI"          # the same collection, dots for colons
+
+
+def dedl_headers():
+    """A DEDL bearer token from the DestinE login in DESP_USERNAME / DESP_PASSWORD."""
+    import destinelab
+    user, password = os.environ.get("DESP_USERNAME"), os.environ.get("DESP_PASSWORD")
+    if not (user and password):
+        raise SystemExit("DESP_USERNAME / DESP_PASSWORD are not set: put your DestinE platform "
+                         "login (https://platform.destine.eu) in .env")
+    return {"Authorization": f"Bearer {destinelab.AuthHandler(user, password).get_token()}"}
+
+
+def dedl_nearest_slot(time, headers):
+    """As `nearest_slot`, through the HDA STAC search."""
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    body = {"collections": [HDA_COLLECTION], "limit": 10,
+            "datetime": f"{time - timedelta(minutes=15):{fmt}}/{time + timedelta(minutes=15):{fmt}}"}
+    r = requests.post(f"{HDA}/search", headers=headers, json=body, timeout=60)
+    if r.status_code != 200:
+        raise SystemExit(f"DEDL search refused (HTTP {r.status_code}): {r.text[:300]}")
+    found = [f["id"] for f in r.json()["features"]]
+    if not found:
+        raise SystemExit(f"no {HDA_COLLECTION} product within 15 min of {time}")
+    return min(found, key=lambda pid: abs(scan_end_time(pid) - time))
+
+
+def dedl_download(slot, out_dir, headers):
+    """The slot's ZIP from DEDL -> `<slot>.nat` (the ZIP is deleted once the .nat is out)."""
+    nat = out_dir / f"{slot}.nat"
+    if nat.exists():
+        return nat
+    url = f"https://hda.data.destination-earth.eu/stac/v2/collections/{HDA_COLLECTION}/items/{slot}"
+    r = requests.get(url, headers=headers, timeout=60)
+    if r.status_code != 200:
+        raise SystemExit(f"DEDL item {slot} refused (HTTP {r.status_code}): {r.text[:300]}")
+    href = r.json()["assets"]["downloadLink"]["href"]
+    zpath, tmp = out_dir / f"{slot}.zip", out_dir / f"{slot}.zip.part"
+    print(f"downloading {href} ...")
+    with requests.get(href, headers=headers, stream=True, timeout=600) as src:
+        if src.status_code != 200:
+            raise SystemExit(f"DEDL download refused (HTTP {src.status_code}): {src.text[:300]}")
+        with open(tmp, "wb") as dst:
+            for chunk in src.iter_content(1 << 20):
+                dst.write(chunk)
+    os.replace(tmp, zpath)                     # an interrupted download never looks complete
+    with zipfile.ZipFile(zpath) as z:
+        entry = [n for n in z.namelist() if n.endswith(".nat")]
+        if len(entry) != 1:
+            raise SystemExit(f"{zpath}: expected one .nat entry, got {z.namelist()}")
+        with z.open(entry[0]) as src, open(nat.with_suffix(".part"), "wb") as dst:
+            shutil.copyfileobj(src, dst, length=1 << 20)
+    os.replace(nat.with_suffix(".part"), nat)
+    zpath.unlink()
+    print(f"  {nat.stat().st_size / 1e6:.0f} MB")
+    return nat
+
+
+def bbox_window(lat, lon, bbox):
+    """Rows / cols (r0, r1, c0, c1) of the pixels inside lon/lat `bbox` = (lon0, lat0, lon1, lat1)."""
+    lon0, lat0, lon1, lat1 = bbox
+    inside = (lon >= lon0) & (lon <= lon1) & (lat >= lat0) & (lat <= lat1)
+    rows, cols = np.flatnonzero(inside.any(1)), np.flatnonzero(inside.any(0))
+    if rows.size == 0:
+        raise SystemExit(f"no pixel of the disk inside {bbox}")
+    return rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+
+
+def convert(nat, slot, tif, bbox=None):
+    """Native file -> full_disk.tif, 16 bands in `BANDS` order; with `bbox`, only that crop."""
     from satpy import Scene
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")         # satpy/dask/pyproj chatter, not data problems
@@ -112,6 +195,8 @@ def convert(nat, slot, tif):
     mid = data.shape[1] // 2
     if not (lat[mid - 100, mid] > lat[mid + 100, mid] and lon[mid, mid + 100] > lon[mid, mid - 100]):
         raise SystemExit("the loaded disk is not north-up / east-right")
+    r0, r1, c0, c1 = bbox_window(lat, lon, bbox) if bbox else (0, data.shape[1], 0, data.shape[2])
+    data, lat, lon = data[:, r0:r1, c0:c1], lat[r0:r1, c0:c1], lon[r0:r1, c0:c1]
 
     t_end = scan_end_time(slot)
     bands = np.concatenate([data, angle_bands(lat, lon, t_end),
@@ -121,8 +206,9 @@ def convert(nat, slot, tif):
                       min(area.area_extent[1], area.area_extent[3]),
                       max(area.area_extent[1], area.area_extent[3]))
     transform = Affine((x1 - x0) / area.width, 0.0, x0, 0.0, -(y1 - y0) / area.height, y1)
-    profile = dict(driver="GTiff", dtype="float32", count=len(BANDS), height=area.height,
-                   width=area.width, crs=rasterio.crs.CRS.from_wkt(area.crs.to_wkt()),
+    transform = transform * Affine.translation(c0, r0)          # the crop's origin (0, 0 if none)
+    profile = dict(driver="GTiff", dtype="float32", count=len(BANDS), height=r1 - r0,
+                   width=c1 - c0, crs=rasterio.crs.CRS.from_wkt(area.crs.to_wkt()),
                    transform=transform, compress="zstd", tiled=True, blockxsize=256,
                    blockysize=256, nodata=None)
     tmp = tif.with_suffix(".part.tif")
@@ -134,7 +220,8 @@ def convert(nat, slot, tif):
                         source="scripts/fdl_full_disk.py (satpy seviri_l1b_native)")
     os.replace(tmp, tif)
     on_disk = np.isfinite(bands[: len(CHANNELS)]).all(0)
-    print(f"wrote {tif}: {area.height} x {area.width}, {on_disk.mean():.1%} of pixels on the disk")
+    print(f"wrote {tif}: {r1 - r0} x {c1 - c0} (rows {r0}:{r1}, cols {c0}:{c1}), "
+          f"{on_disk.mean():.1%} of pixels on the disk")
 
 
 def check(tif, slot, fdl_dir):
@@ -192,17 +279,22 @@ def check(tif, slot, fdl_dir):
 
 def main():
     args = parse_args()
+    headers = dedl_headers() if args.source == "dedl" else None
     if args.time is not None:
-        slot = nearest_slot(datetime.fromisoformat(args.time))
+        t = datetime.fromisoformat(args.time)
+        slot = dedl_nearest_slot(t, headers) if headers else nearest_slot(t)
     else:
         slot = args.slot or DEFAULT_SLOT
-    out_dir = Path(args.out_dir) if args.out_dir else root / "DATA" / "full_disk" / slot
+    out_dir = Path(args.out_dir) if args.out_dir else Path(args.out_root) / slot
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"slot {slot} (scan end {scan_end_time(slot)} UTC) -> {out_dir}")
 
     tif = out_dir / "full_disk.tif"
     if args.overwrite or not tif.exists():
-        convert(download(slot, out_dir), slot, tif)
+        nat = dedl_download(slot, out_dir, headers) if headers else download(slot, out_dir)
+        convert(nat, slot, tif, args.bbox)
+        if args.drop_nat:
+            nat.unlink()
     else:
         print(f"{tif} exists (--overwrite to redo it)")
     if not args.no_check:
