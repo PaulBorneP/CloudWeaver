@@ -1,0 +1,405 @@
+"""PCA animations of the conditioning encoder's features over SEVIRI full disks.
+
+    full_disk.tif per slot (scripts/fdl_full_disk.py)
+      -> embed : encoder features stitched over the disk (GPU), 2x2-averaged, fp16
+                 -> <cache>/<slot>.npy [H/2, W/2, 80] + <slot>.mask.npy [H/2, W/2]
+      -> fit   : one PCA basis (80 -> 3) over pixels pooled from every slot + 1-99 % colour limits
+                 -> <cache>/bases/<name>.pt
+      -> frames: per slot, satellite image | PCA RGB -> <cache>/frames/<name>/frame_###.png
+      -> video : ffmpeg -> <cache>/<name>.mp4
+
+The encoder always sees native-resolution 256 x 256 windows, as in training; only its output is
+averaged to half resolution for the cache.
+
+    python scripts/embedding_pca_anim.py embed  --date 2018-11-30
+    python scripts/embedding_pca_anim.py fit    --date 2018-11-30
+    python scripts/embedding_pca_anim.py frames --date 2018-11-30
+    python scripts/embedding_pca_anim.py video  --date 2018-11-30
+"""
+
+import pyrootutils
+
+root = pyrootutils.setup_root(__file__, indicator=[".git"], pythonpath=True, dotenv=False)
+
+import argparse
+import subprocess
+import time
+from pathlib import Path
+
+import hydra
+import matplotlib
+import numpy as np
+import rasterio
+import torch
+import torch.nn.functional as F
+from PIL import Image, ImageDraw, ImageFont
+from rasterio.enums import Resampling
+
+from cloudweaver.data.constants import BAND_MAPPING
+from cloudweaver.data.full_disk import (CHANNELS, MAX_SATZ, SATZ, SUNZ, TILE, fdl_date,
+                                        scan_end_time, tile_grid)
+from cloudweaver.evaluate.common import load_model
+
+FULL_DISK_DIR = root / "DATA" / "full_disk"
+SATELLITES = {"MSG1": "Meteosat-8", "MSG2": "Meteosat-9", "MSG3": "Meteosat-10",
+              "MSG4": "Meteosat-11"}
+RIM_END_DEG = 78.0          # the PCA panel fades from MAX_SATZ (70°) to black at this viewing angle
+FONT = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf"
+
+
+# ---- slots and inputs ----------------------------------------------------------------------
+def find_slots(date: str) -> list[str]:
+    """Product ids under DATA/full_disk with a converted tif whose scan ends on `date`, in time order."""
+    day = date.replace("-", "")
+    slots = [p.parent.name for p in FULL_DISK_DIR.glob("*/full_disk.tif")
+             if scan_end_time(p.parent.name).strftime("%Y%m%d") == day]
+    return sorted(slots, key=scan_end_time)
+
+
+def image_transforms(cfg, h: int, w: int):
+    """The run's image transforms (NormalizeImage, AddTimeChannels, FillNaN) sized to a whole disk.
+
+    All three are per pixel, or constant planes (the time channels), so applying them to the disk
+    and then cutting windows equals cutting windows and applying them per window.
+    """
+    tcfg = cfg.data.transforms.test
+    names = [n for n in tcfg.order if n != "normalize_cs"]
+    fns = [hydra.utils.instantiate(tcfg[n], **({"h": h, "w": w} if n == "add_time_channels" else {}))
+           for n in names]
+
+    def apply(d):
+        for f in fns:
+            d = f(d=d)
+        return d
+    return apply
+
+
+class DiskInputs(torch.utils.data.Dataset):
+    """Slot -> (slot, model input [17, H, W] float32, on-disk mask [H, W]), read in a worker."""
+
+    def __init__(self, slots: list[str], cfg):
+        self.slots, self.cfg = slots, cfg
+
+    def __len__(self):
+        return len(self.slots)
+
+    def __getitem__(self, i):
+        slot = self.slots[i]
+        with rasterio.open(FULL_DISK_DIR / slot / "full_disk.tif") as src:
+            bands = src.read()                                         # [16, H, W] FDL band order
+        on = np.isfinite(bands[: len(CHANNELS)]).all(0)
+        tf = image_transforms(self.cfg, *on.shape)
+        d = tf({"image": bands[BAND_MAPPING][:-1].astype(np.float32),   # drop the overpass mask
+                "date": fdl_date(scan_end_time(slot))})
+        return slot, torch.from_numpy(d["image"]), torch.from_numpy(on)
+
+
+# ---- embed ---------------------------------------------------------------------------------
+@torch.no_grad()
+def disk_features(conditioner, image, on, stride: int, batch: int) -> torch.Tensor:
+    """Encoder features over the whole disk -> [D, H, W] float32 on the GPU.
+
+    Windows every `stride` px that touch the disk, blended with the sin^2 ramp of `cond_canvas`
+    (cloudweaver/evaluate/fm_full_disk.py), accumulated on the GPU.
+    """
+    _, H, W = image.shape
+    num = torch.zeros(conditioner.embed_dim, H, W, device=image.device)
+    den = torch.zeros(H, W, device=image.device)
+    ramp = torch.sin(torch.pi * (torch.arange(TILE, device=image.device) + 0.5) / TILE) ** 2
+    weight = ramp[:, None] * ramp[None, :]
+    pos = [(r, c) for _, _, r, c in tile_grid(on.cpu().numpy(), stride, partial=True)]
+    for lo in range(0, len(pos), batch):
+        chunk = pos[lo:lo + batch]
+        x = torch.stack([image[:, r:r + TILE, c:c + TILE] for r, c in chunk])
+        with torch.autocast("cuda", torch.bfloat16):
+            feat = conditioner.features(x).float()
+        for f, (r, c) in zip(feat, chunk):
+            num[:, r:r + TILE, c:c + TILE] += f * weight
+            den[r:r + TILE, c:c + TILE] += weight
+    return num / den.clamp_min(1e-8)
+
+
+def halve(feat: torch.Tensor, on: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
+    """2x2 average over on-disk pixels only -> ([H/2, W/2, D] fp16, mask [H/2, W/2] bool)."""
+    m = on.float()[None, None]
+    cover = F.avg_pool2d(m, 2)
+    f = F.avg_pool2d(feat[None] * m, 2) / cover.clamp_min(1e-6)
+    mask = cover[0, 0] >= 0.5                       # at least half of the 4 pixels on the disk
+    f = f[0].permute(1, 2, 0) * mask[..., None]
+    return f.half().cpu().numpy(), mask.cpu().numpy()
+
+
+def embed(args):
+    cache = cache_dir(args)
+    slots = [s for s in find_slots(args.date) if args.match in s]
+    todo = [s for s in slots if args.overwrite or not (cache / f"{s}.npy").exists()]
+    print(f"{len(slots)} slots on {args.date}, {len(todo)} to embed -> {cache}", flush=True)
+    if not todo:
+        return
+    cfg, model, _ = load_model(device="cuda")
+    loader = torch.utils.data.DataLoader(DiskInputs(todo, cfg), batch_size=None,
+                                         num_workers=min(args.workers, len(todo)),
+                                         pin_memory=True, prefetch_factor=2)
+    for slot, image, on in loader:
+        t0 = time.time()
+        image, on = image.cuda(non_blocking=True), on.cuda(non_blocking=True)
+        feat = disk_features(model.conditioner, image, on, args.stride, args.batch)
+        f, mask = halve(feat, on)
+        np.save(cache / f"{slot}.npy", f)
+        np.save(cache / f"{slot}.mask.npy", mask)
+        print(f"{slot}: {f.shape} in {time.time() - t0:.1f}s, "
+              f"peak VRAM {torch.cuda.max_memory_allocated() / 1e9:.1f} GB", flush=True)
+
+
+# ---- fit -----------------------------------------------------------------------------------
+def load_cached(cache: Path, slot: str) -> tuple[np.ndarray, np.ndarray]:
+    """(features [H, W, D] fp16 memmap, mask [H, W] bool) of one slot."""
+    return np.load(cache / f"{slot}.npy", mmap_mode="r"), np.load(cache / f"{slot}.mask.npy")
+
+
+def read_band(slot: str, band: int, shape: tuple[int, int]) -> np.ndarray:
+    """Band `band` (0-based, FDL order) of the slot's tif, averaged to `shape`."""
+    with rasterio.open(FULL_DISK_DIR / slot / "full_disk.tif") as src:
+        return src.read(band + 1, out_shape=shape, resampling=Resampling.average)
+
+
+def satellite_zenith(slot: str, shape: tuple[int, int]) -> np.ndarray:
+    """Satellite zenith angle [deg] at `shape` (fixed geometry: the same for every 0° slot)."""
+    return read_band(slot, SATZ, shape)
+
+
+def solar_zenith(slot: str, shape: tuple[int, int]) -> np.ndarray:
+    """Solar zenith angle [deg] at `shape` (changes every slot)."""
+    return read_band(slot, SUNZ, shape)
+
+
+def rim_fade(satz: np.ndarray) -> np.ndarray:
+    """1 up to MAX_SATZ (70°, the training tiles reach 70.8°), 0 from RIM_END_DEG, linear between."""
+    return np.nan_to_num(np.clip((RIM_END_DEG - satz) / (RIM_END_DEG - MAX_SATZ), 0, 1))
+
+
+REMOVE_NAMES = {"none": "global", "satz": "global-nosatz", "satz-sun": "global-nosatz-nosun",
+                "pixel-mean": "global-anomaly"}
+REMOVE_NOTES = {"none": "",
+                "satz": "Viewing-angle trend (quadratic fit) removed before PCA.",
+                "satz-sun": "Viewing-angle and sun-angle trends (regression) removed before PCA.",
+                "pixel-mean": "Each pixel's mean over the day removed before PCA."}
+
+
+def angle_design(satz, sunz=None) -> torch.Tensor:
+    """Satellite zenith [deg], any shape -> regressors (1, s, s^2), s = satz / 90; with the solar
+    zenith `sunz` [deg] also (c, c^2, day), c = cos(sunz) and day the 0 -> 1 ramp from the
+    terminator to 81° (`satellite_rgb`'s blend): the step where the visible channels go dark.
+    """
+    z = torch.as_tensor(np.nan_to_num(np.asarray(satz, dtype=np.float32)) / 90.0)
+    cols = [torch.ones_like(z), z, z ** 2]
+    if sunz is not None:
+        c = torch.as_tensor(np.cos(np.radians(np.nan_to_num(np.asarray(sunz, np.float32), nan=180.0))))
+        cols += [c, c ** 2, (c / 0.15).clamp(0, 1)]
+    return torch.stack(cols, -1)
+
+
+def pixel_mean(cache: Path, slots: list[str]) -> np.ndarray:
+    """Each pixel's feature mean over `slots` -> [H, W, D] float32, cached as pixel_mean.npy."""
+    path = cache / "pixel_mean.npy"
+    if path.exists():
+        return np.load(path, mmap_mode="r")
+    acc = None
+    for slot in slots:
+        f, _ = load_cached(cache, slot)
+        acc = np.asarray(f, np.float32) if acc is None else acc + f
+    acc /= len(slots)
+    np.save(path, acc)
+    print(f"{path}: mean of {len(slots)} slots", flush=True)
+    return acc
+
+
+def residual(x: torch.Tensor, basis: dict, satz, pm, sunz=None) -> torch.Tensor:
+    """Features [N, D] minus what the basis' `remove` takes out (satz, sunz [N] deg, pm [N, D])."""
+    if basis["remove"] == "satz":
+        return x - angle_design(satz) @ basis["B"]
+    if basis["remove"] == "satz-sun":
+        return x - angle_design(satz, sunz) @ basis["B"]
+    if basis["remove"] == "pixel-mean":
+        return x - torch.as_tensor(np.asarray(pm, np.float32))
+    return x
+
+
+def fit(args):
+    """One basis for every slot: pixels sampled evenly from each, so each frame weighs the same.
+    Only pixels within MAX_SATZ are used, so the rim does not set the colour limits. `--remove`
+    first takes out the viewing-angle trend or each pixel's daily mean.
+    """
+    cache = cache_dir(args)
+    slots = [s for s in find_slots(args.date) if (cache / f"{s}.npy").exists()]
+    rng = np.random.default_rng(args.seed)
+    xs, zs, us, pms = [], [], [], []
+    satz = pm = None
+    for slot in slots:
+        f, mask = load_cached(cache, slot)
+        if satz is None:
+            satz = satellite_zenith(slot, mask.shape)
+            pm = pixel_mean(cache, slots) if args.remove == "pixel-mean" else None
+        rows, cols = np.nonzero(mask & (satz <= MAX_SATZ))
+        pick = np.sort(rng.choice(len(rows), min(args.n_per_slot, len(rows)), replace=False))
+        r, c = rows[pick], cols[pick]
+        xs.append(torch.from_numpy(np.asarray(f[r, c], dtype=np.float32)))
+        zs.append(satz[r, c])
+        if args.remove == "satz-sun":
+            us.append(solar_zenith(slot, mask.shape)[r, c])
+        if pm is not None:
+            pms.append(np.asarray(pm[r, c]))
+    X, Z = torch.cat(xs), np.concatenate(zs)
+    U = np.concatenate(us) if us else None
+    basis = {"remove": args.remove, "slots": slots, "n_pixels": len(X)}
+    if args.remove in ("satz", "satz-sun"):
+        A = angle_design(Z, U)
+        # float64: in float32 the solve over ~2M rows is wrong (it removed -1.9 % of the variance)
+        basis["B"] = torch.linalg.lstsq(A.double(), X.double()).solution.float()   # [k, D]
+    R = residual(X, basis, Z, np.concatenate(pms) if pms else None, U)
+    total = (X - X.mean(0)).pow(2).sum()
+    if args.remove != "none":
+        print(f"{args.remove} removes {1 - (R - R.mean(0)).pow(2).sum() / total:.1%} of the "
+              f"feature variance", flush=True)
+    mean = R.mean(0)
+    _, S, V = torch.pca_lowrank(R - mean, q=3, center=False, niter=8)
+    V = V * torch.sign(V[V.abs().argmax(0), torch.arange(3)])   # fixed sign: largest loading > 0
+    P = (R - mean) @ V
+    basis.update(mean=mean, V=V, lo=torch.quantile(P, 0.01, dim=0),
+                 hi=torch.quantile(P, 0.99, dim=0), explained=(S ** 2 / total).tolist())
+    out = cache / "bases" / f"{basis_name(args)}.pt"
+    out.parent.mkdir(exist_ok=True)
+    torch.save(basis, out)
+    print(f"{out}: {len(slots)} slots, {len(X):,} pixels, PC1-3 explain "
+          + ", ".join(f"{e:.1%}" for e in basis["explained"]) + " of the original variance")
+
+
+# ---- frames --------------------------------------------------------------------------------
+def pca_rgb(f: np.ndarray, mask: np.ndarray, fade: np.ndarray, basis: dict, satz, pm,
+            sunz=None) -> np.ndarray:
+    """Features [H, W, D] -> residual -> PC1-3 scaled to the basis' colour limits, times the rim
+    `fade` -> uint8 [H, W, 3]."""
+    H, W, D = f.shape
+    x = torch.from_numpy(np.asarray(f, dtype=np.float32).reshape(-1, D))
+    r = residual(x, basis, satz.reshape(-1), None if pm is None else np.asarray(pm).reshape(-1, D),
+                 None if sunz is None else sunz.reshape(-1))
+    p = ((r - basis["mean"]) @ basis["V"]).reshape(H, W, 3)
+    rgb = ((p - basis["lo"]) / (basis["hi"] - basis["lo"])).clamp(0, 1).numpy()
+    rgb *= fade[..., None]
+    rgb[~mask] = 0
+    return (rgb * 255).round().astype(np.uint8)
+
+
+def satellite_rgb(slot: str, shape: tuple[int, int]) -> np.ndarray:
+    """Natural colour (1.6 / 0.8 / 0.6 um) by day, 10.8 um BT (cold = white) by night, blended
+    over the terminator, at `shape` -> uint8 [H, W, 3]. Fixed scales, so frames are comparable.
+    """
+    with rasterio.open(FULL_DISK_DIR / slot / "full_disk.tif") as src:
+        b = src.read(out_shape=(src.count, *shape), resampling=Resampling.average)
+    idx = {c: i for i, c in enumerate(CHANNELS)}
+    cos_sza = np.cos(np.radians(b[SUNZ]))
+    refl = np.stack([b[idx[c]] for c in ("IR_016", "VIS008", "VIS006")], -1) / 100.0
+    day = np.clip(refl / np.clip(cos_sza, 0.1, None)[..., None], 0, 1) ** 0.7
+    night = np.clip((300.0 - b[idx["IR_108"]]) / 100.0, 0, 1)[..., None].repeat(3, -1)
+    w = np.clip(cos_sza / 0.15, 0, 1)[..., None]                       # 1 above ~81 deg sun height
+    rgb = np.nan_to_num(w * day + (1 - w) * night)
+    return (rgb * 255).round().astype(np.uint8)
+
+
+def compose(left, right, slot: str, note: str = "") -> Image.Image:
+    """Two square panels on a 1920 x 1080 black frame, with plain labels and the UTC time;
+    `note` (the basis' removal step) goes under the right panel's title."""
+    frame = Image.new("RGB", (1920, 1080), "black")
+    size, top = 880, 120
+    for img, x in ((left, 50), (right, 990)):
+        frame.paste(Image.fromarray(img).resize((size, size), Image.LANCZOS), (x, top))
+    draw = ImageDraw.Draw(frame)
+    label, small = ImageFont.truetype(str(FONT), 28), ImageFont.truetype(str(FONT), 22)
+    tiny = ImageFont.truetype(str(FONT), 18)
+    draw.text((50, 30), "SEVIRI: natural colour (day), 10.8 µm brightness temperature (night)",
+              font=small, fill="white")
+    draw.text((990, 30), "CloudWeaver conditioning encoder: PCA components 1-3 as RGB",
+              font=small, fill="white")
+    draw.text((990, 64), note, font=tiny, fill=(200, 200, 200))
+    draw.text((990, 90), f"Faded beyond {MAX_SATZ:.0f}° viewing angle (outside the training data).",
+              font=tiny, fill=(130, 130, 130))
+    t = scan_end_time(slot)
+    sat = SATELLITES.get(slot.split("-")[0], slot.split("-")[0])
+    draw.text((50, 1020), f"{t:%Y-%m-%d %H:%M} UTC", font=label, fill="white")
+    draw.text((1880, 1024), f"{sat} SEVIRI 0° full disk, 15 min scans. One PCA basis for all frames.",
+              font=small, fill=(170, 170, 170), anchor="ra")
+    return frame
+
+
+def frames(args):
+    cache = cache_dir(args)
+    name = basis_name(args)
+    basis = torch.load(cache / "bases" / f"{name}.pt")
+    out = cache / "frames" / name
+    out.mkdir(parents=True, exist_ok=True)
+    slots = [s for s in basis["slots"] if args.match in s]
+    satz = None
+    pm = np.load(cache / "pixel_mean.npy") if basis["remove"] == "pixel-mean" else None
+    for i, slot in enumerate(slots):
+        f, mask = load_cached(cache, slot)
+        if satz is None:
+            satz = satellite_zenith(slot, mask.shape)
+            fade = rim_fade(satz)
+        sunz = solar_zenith(slot, mask.shape) if basis["remove"] == "satz-sun" else None
+        frame = compose(satellite_rgb(slot, mask.shape),
+                        pca_rgb(f, mask, fade, basis, satz, pm, sunz), slot,
+                        REMOVE_NOTES[basis["remove"]])
+        frame.save(out / f"frame_{i:03d}.png")
+        print(f"{out / f'frame_{i:03d}.png'} ({slot})", flush=True)
+
+
+# ---- video ---------------------------------------------------------------------------------
+def video(args):
+    """frame_###.png -> H.264 MP4, yuv420p (plays in browsers and on LinkedIn)."""
+    cache = cache_dir(args)
+    mp4 = cache / f"{basis_name(args)}.mp4"
+    subprocess.run([args.ffmpeg, "-y", "-loglevel", "error", "-framerate", str(args.fps),
+                    "-i", str(cache / "frames" / basis_name(args) / "frame_%03d.png"),
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "slow",
+                    "-movflags", "+faststart", str(mp4)], check=True)
+    print(f"wrote {mp4}")
+
+
+# ---- CLI -----------------------------------------------------------------------------------
+def basis_name(args) -> str:
+    """--name, else the default for --remove (global, global-nosatz, global-anomaly)."""
+    return args.name or REMOVE_NAMES[args.remove]
+
+
+def cache_dir(args) -> Path:
+    d = Path(args.cache) if args.cache else root / "DATA" / "embeddings" / args.date
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("step", choices=["embed", "fit", "frames", "video"])
+    p.add_argument("--date", required=True, help="UTC day, YYYY-MM-DD")
+    p.add_argument("--cache", default=None, help="default: DATA/embeddings/<date>")
+    p.add_argument("--match", default="", help="only slots whose id contains this (e.g. 124242)")
+    p.add_argument("--remove", choices=list(REMOVE_NAMES), default="none",
+                   help="fit: take out the viewing-angle trend or each pixel's daily mean first")
+    p.add_argument("--name", default=None,
+                   help="basis name (fit / frames / video); default from --remove")
+    p.add_argument("--overwrite", action="store_true", help="embed: redo cached slots")
+    p.add_argument("--stride", type=int, default=128, help="embed: window stride, px")
+    p.add_argument("--batch", type=int, default=64, help="embed: windows per forward pass")
+    p.add_argument("--workers", type=int, default=4, help="embed: tif-reading processes")
+    p.add_argument("--n-per-slot", type=int, default=20_000, help="fit: pixels sampled per slot")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--fps", type=int, default=12)
+    # the system build: a conda env can put its own ffmpeg first on PATH, built without libopenh264
+    p.add_argument("--ffmpeg", default="/usr/bin/ffmpeg", help="video: the ffmpeg binary")
+    return p.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    {"embed": embed, "fit": fit, "frames": frames, "video": video}[args.step](args)
