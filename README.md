@@ -222,6 +222,9 @@ CloudSat flies at about 01:30 and 13:30 local time and has been daylight-only si
 FDL tiles are 72 % day and 28 % night (2006–2011), with none at twilight: near the terminator the
 encoder sees inputs it was not trained on.
 
+The satellite azimuth input (FDL's convention, 0–360°, as in the training tiles) wraps from 360 to
+0 along the 0° meridian north of the equator, so the embeddings change abruptly along that line.
+
 ## Train
 
 ```bash
