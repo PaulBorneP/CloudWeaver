@@ -20,8 +20,7 @@ Loïc Landrieu<sup>1</sup>
 
 <br>
 
-<!-- TODO: link the arXiv badge once the paper is out -->
-<img height="24" alt="arXiv: soon" src="https://img.shields.io/badge/arXiv-soon-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white">
+<a href="https://arxiv.org/abs/2612.29328"><img height="24" alt="arXiv 2612.29328" src="https://img.shields.io/badge/arXiv-2612.29328-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white"></a>
 <a href="https://paulbornep.github.io/cloudweaver/"><img height="24" alt="Project page" src="https://img.shields.io/badge/Project-page-205EA6?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTcgMTguNWgxMC41YTQgNCAwIDAgMCAuMy04QTYgNiAwIDAgMCA2LjMgOS4zIDQuNiA0LjYgMCAwIDAgNyAxOC41eiIvPjwvc3ZnPg%3D%3D"></a>
 <a href="https://paulbornep.github.io/cloudweaver/viewer.html"><img height="24" alt="3D viewer" src="https://img.shields.io/badge/3D-viewer-0E8A7E?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI%2BPHBhdGggZD0iTTEyIDIuNSAzLjUgN3YxMGw4LjUgNC41IDguNS00LjVWN3pNMy41IDcgMTIgMTEuNSAyMC41IDdNMTIgMTEuNXYxMCIvPjwvc3ZnPg%3D%3D"></a>
 <a href="https://huggingface.co/NewtNewt/CloudWeaver"><img height="24" alt="Model on Hugging Face" src="https://img.shields.io/badge/Model-Hugging%20Face-E0A800?style=for-the-badge&logo=huggingface"></a>
@@ -200,7 +199,7 @@ ReduceLROnPlateau, EMA 0.9999. The released checkpoint is epoch 39.
 @article{bornepons2026cloudweaver,
   title   = {CloudWeaver: Generative 3D Cloud Reconstruction from a Single Satellite Image},
   author  = {Borne-Pons, Paul and Lamb, Kara D. and Czerkawski, Mikolaj and Sourdeval, Odran and Landrieu, Loic},
-  journal = {arXiv preprint arXiv:XXXX.XXXXX},
+  journal = {arXiv preprint arXiv:2612.29328},
   year    = {2026}
 }
 ```
