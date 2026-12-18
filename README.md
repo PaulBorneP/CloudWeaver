@@ -7,7 +7,7 @@
 
 ### Generative 3D Cloud Reconstruction from a Single Satellite Image
 
-[Paul Borne-Pons](https://paulbornep.github.io/)<sup>1</sup> &nbsp;·&nbsp;
+[Paul Borne Pons](https://paulbornep.github.io/)<sup>1</sup> &nbsp;·&nbsp;
 Kara D. Lamb<sup>2</sup> &nbsp;·&nbsp;
 Mikolaj Czerkawski<sup>3</sup> &nbsp;·&nbsp;
 Odran Sourdeval<sup>4</sup> &nbsp;·&nbsp;
@@ -198,7 +198,7 @@ ReduceLROnPlateau, EMA 0.9999. The released checkpoint is epoch 39.
 ```bibtex
 @article{bornepons2026cloudweaver,
   title   = {CloudWeaver: Generative 3D Cloud Reconstruction from a Single Satellite Image},
-  author  = {Borne-Pons, Paul and Lamb, Kara D. and Czerkawski, Mikolaj and Sourdeval, Odran and Landrieu, Loic},
+  author  = {Borne Pons, Paul and Lamb, Kara D. and Czerkawski, Mikolaj and Sourdeval, Odran and Landrieu, Loic},
   journal = {arXiv preprint arXiv:2612.29328},
   year    = {2026}
 }
@@ -210,7 +210,7 @@ We thank Kai Jeggle and the Atmospheric Physics group of Ulrike Lohmann at ETH Z
 providing the IceCloudNet dataset, and the FDL team, in particular Anna Jungbluth and Benoit
 Tremblay for sharing the FDL model weights, and Emiliano Díaz Salas-Porras and César Aybar for
 their insights into its code and dataset. This work was supported by Hi! PARIS
-(ANR-23-IACL-0005). Paul Borne-Pons and Odran Sourdeval acknowledge support from the Centre
+(ANR-23-IACL-0005). Paul Borne Pons and Odran Sourdeval acknowledge support from the Centre
 national d'études spatiales (CNES) through the EarthCARE and CIRSys3D projects, and Odran
 Sourdeval from the Agence Nationale de la Recherche (ANR) through the GLACIATE project
 (ANR-23-CE01-0022). This work was granted access to the HPC resources of IDRIS and CINES under
