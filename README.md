@@ -63,7 +63,8 @@ The released weights (EMA, 249 MB) come from the Hugging Face hub on first use, 
 <summary><b>More install options</b></summary>
 
 ```bash
-uv sync --extra fulldisk     # + a SEVIRI full disk from EUMETSAT's Data Store (eumdac, satpy, pyproj)
+uv sync --extra fulldisk     # + a SEVIRI full disk from EUMETSAT's Data Store or DestinE's Data Lake
+                             #   (eumdac, destinelab, satpy, pyproj)
 uv sync --extra render       # + the 6.2 µm renders (also needs an RTTOV 13.2 build, below)
 python scripts/download_dataset.py         # the full FDL MSG split -> DATA/FDL/finetune/msg
 python scripts/build_fdl_shards.py ...     # optional: ~360 tar shards instead of ~545k files
@@ -123,7 +124,8 @@ cloudweaver score pkid table --feat eval/pkid
 `srun --ntasks=N ... --world_size N`, then `--merge` on the same output.
 
 A whole SEVIRI disk, tile by tile, each tile inpainted from its solved neighbours:
-`python scripts/fdl_full_disk.py`, then `cloudweaver full-disk --whole-disk`.
+`python scripts/fdl_full_disk.py` (`--source dedl` for the DestinE Data Lake, `--bbox` for a crop), then
+`cloudweaver full-disk --whole-disk`.
 
 <details>
 <summary><b>The 6.2 µm renders, and building RTTOV 13.2</b></summary>
