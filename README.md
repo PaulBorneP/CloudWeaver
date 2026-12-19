@@ -183,6 +183,48 @@ identical; another GPU model or torch version can draw other noise from the same
 
 </details>
 
+## Pixel embeddings
+
+The conditioning encoder (a ResNet-34 U-Net) maps every SEVIRI pixel to an 80-dimensional
+embedding, at the input's 3 km resolution. For one test tile:
+
+```python
+import torch
+from cloudweaver.evaluate.common import build_dataset, load_model
+
+cfg, model, _ = load_model(device="cuda")                  # released weights, from the HF hub
+sample = build_dataset(cfg, "test")[0]                     # one FDL test tile, normalised
+image = torch.as_tensor(sample["image"])[None].cuda()      # [1, 17, 256, 256]: 15 bands + 2 time
+with torch.no_grad():
+    emb = model.conditioner.features(image)                # [1, 80, 256, 256]
+```
+
+Over whole disks and a whole day, as a video of the first three principal components:
+
+```bash
+for t in $(seq -w 0 23); do for m in 12 27 42 57; do     # 96 slots, from DestinE's Data Lake
+  python scripts/fdl_full_disk.py --source dedl --time 2018-11-30T$t:$m --no-check
+done; done
+python scripts/embedding_pca_anim.py embed  --date 2018-11-30     # 1 GPU, ~5 s per disk
+python scripts/embedding_pca_anim.py fit    --date 2018-11-30 --remove satz
+python scripts/embedding_pca_anim.py frames --date 2018-11-30 --remove satz
+python scripts/embedding_pca_anim.py video  --date 2018-11-30 --remove satz --fps 9
+```
+
+`embed` runs the encoder on native-resolution 256 px windows, blends them over the disk and caches
+the embeddings at half resolution in fp16 (550 MB per disk). `fit` fits one PCA basis for every
+frame; `--remove satz` first regresses out the viewing-angle trend (17 % of the variance),
+`satz-sun` also the sun angle, `pixel-mean` each pixel's mean over the day. The Data Lake needs a
+DestinE login (`DESP_USERNAME` / `DESP_PASSWORD` in `.env`); `--source eumetsat` (the default)
+uses the EUMETSAT Data Store instead.
+
+CloudSat flies at about 01:30 and 13:30 local time and has been daylight-only since 2011, so the
+FDL tiles are 72 % day and 28 % night (2006–2011), with none at twilight: near the terminator the
+encoder sees inputs it was not trained on.
+
+The satellite azimuth input (FDL's convention, 0–360°, as in the training tiles) wraps from 360 to
+0 along the 0° meridian north of the equator, so the embeddings change abruptly along that line.
+
 ## Train
 
 ```bash
